@@ -596,6 +596,21 @@ test('prompts, agent tasks and answers, and advice reach the pane masked and wit
   await ui.unmount()
 })
 
+// Local patch: a message typed while a turn runs raises no turn.start, only prompt.submit with that turn's id.
+test('a message typed mid-turn reaches the session log once, an idle prompt is not doubled', async ($, on) => {
+  engine(on)
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  await $.prompt.submit({ text: 'first prompt', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'first prompt', turnId: 'MT1' })
+  await $.prompt.submit({ text: 'typed while it ran', wait: false, turnId: 'MT1', origin: { kind: 'composer' } })
+  await $.prompt.submit({ text: 'a peer note', wait: false, turnId: 'MT1', origin: { kind: 'peer' } })
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await ui.find({ text: /^typed while it ran$/ })).toBeDefined()
+  expect(await ui.find({ text: /a peer note/ })).toBeUndefined()
+  expect((await ui.findAll({ text: /^first prompt$/ })).length).toBe(1)
+  await ui.unmount()
+})
+
 test('each rate-limit window shows the time to its reset where the main panel has room', async ($, on) => {
   engine(on)
   on('session.measure', (_$, e) => ({ changed: e.changed }))

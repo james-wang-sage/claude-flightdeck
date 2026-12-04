@@ -256,6 +256,10 @@ export const register: Register = (on, options) => {
   const callLoop = new Map<string, string | null>()
 
   on('session.start', async ($, e, next) => {
+    // A change of the pane's room alone (e.g. the status area below the prompt shrinking) does not
+    // redraw it, so the log's flex fill would lag until the next event. Redraw on a slow beat.
+    // ponytail: fixed 1.5 s redraw; replace with a room-change event if the engine adds one.
+    $.clock.every(1500, () => $.ui.invalidate('ui.render'))
     await $.command.register({
       name: 'flightdeck',
       description: 'Flightdeck, the live agent dashboard: open, close, reset, or set the layout',
@@ -326,6 +330,17 @@ export const register: Register = (on, options) => {
   on('classic.UserPromptSubmit', async ($, e, next) => {
     await noteMode($, e.permission_mode)
     return next(e)
+  })
+
+  // Local patch: a message the person types while a turn runs enters that turn and raises no
+  // turn.start, so it would be missing from the log. prompt.submit carries the running turn's id then.
+  on('prompt.submit', async ($, e, next) => {
+    const r = await next(e)
+    const kind = e.origin?.kind
+    if (e.turnId && !e.command && !e.isMeta && (kind === 'composer' || kind === 'bridge') && !('drop' in (r ?? {}))) {
+      await say($, 'you', promptLine(redact(e.text)).text)
+    }
+    return r
   })
 
   on('agent.offer', async ($, e, next) => {
@@ -717,8 +732,10 @@ export const register: Register = (on, options) => {
     const decider = m.mode === 'auto' ? 'classifier' : 'you'
 
     // A connector between panels: animated while its flow is live, a dim line otherwise.
+    // Local patch: no connector rows between panels, so the session log gets those rows.
+    const showRails = false
     const rail = (key: string, active: boolean, color: string, width: number, marks: number[] = [], isMerge = false) =>
-      motion ? (
+      !showRails ? null : motion ? (
         <els.Client
           key={key}
           module="./rail.tsx"
@@ -1179,27 +1196,35 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // ---- log: whatever rows the other panels leave, 4 to 8
+    // ---- log: whatever rows the other panels leave, 4 to 60
     // The main box's speed line, the legend's gap and the gap above the log are a row each.
-    const used = 2 + legendGap + 5 + (m.speed ? 1 : 0) + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length > cfg.maxCards ? 3 + Math.min(6, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + 3
+    const used = 2 + legendGap + 5 + (m.speed ? 1 : 0) + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(6, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
-    const shownLines = (viewed ? lines.filter(l => l.agentId === viewed) : lines).slice(-nLog)
+    // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
+    // the other panels leave (flex), newest line at the bottom, so it follows every size change.
+    // Elsewhere (inline frame fits the tree, desktop) keep the row estimate.
+    const fillRows = e.surface === 'terminal' && e.props.placement !== 'inline' ? e.props.scroll?.bodyRows : undefined
+    const shownLines = (viewed ? lines.filter(l => l.agentId === viewed) : lines).slice(fillRows ? -60 : -nLog)
     const colorOf = (l: LogLine) =>
       l.kind === 'error' ? C.warn : l.kind === 'consult' ? C.arch : l.who === 'main' ? C.main : l.who === 'gate' ? C.gate : l.who === 'you' ? C.text : C.agent
     // Below 40 columns a line keeps its minute, not its second, and a shorter name.
     const logPanel = (w: number) => (
-      <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} marginTop={1} width={w}>
+      <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} width={w} {...(fillRows ? { flexGrow: 1 } : {})}>
         <Text dimColor wrap="truncate">
           {viewed ? 'session log · this agent' : 'session log'}
         </Text>
         {shownLines.length === 0 ? <Text color={C.faint}>nothing yet</Text> : null}
+        <Box
+          flexDirection="column"
+          {...(fillRows ? { flexGrow: 1, height: 0, minHeight: 4, overflow: 'hidden' as const, justifyContent: 'flex-end' as const } : {})}
+        >
         {shownLines.map(l => (
-          <Box>
+          <Box flexShrink={0}>
             <Box width={w < 40 ? 6 : 9} flexShrink={0}>
               <Text color={C.faint}>{w < 40 ? fmtClock(l.at).slice(0, 5) : fmtClock(l.at)}</Text>
             </Box>
-            <Box width={w < 40 ? 9 : 13} flexShrink={0}>
+            <Box width={10} flexShrink={0}>
               <Text color={colorOf(l)} bold wrap="truncate">
                 {l.who}
               </Text>
@@ -1209,6 +1234,7 @@ export const register: Register = (on, options) => {
             </Text>
           </Box>
         ))}
+        </Box>
       </Box>
     )
 
@@ -1235,15 +1261,15 @@ export const register: Register = (on, options) => {
       // The log's row budget (`used`) has a spare row for lanes; an expanded card's rows are estimated there anyway.
       const agentsEndsConnected = cards.length <= cardsFit(w, cfg.maxCards) && !expandedCard
       return (
-        <Box flexDirection="column" width={w}>
+        <Box flexDirection="column" width={w} {...(fillRows && ps.includes('log') ? { flexGrow: 1 } : {})}>
           {ps.map((p, i) => {
             const prev = ps[i - 1]
             const link =
-              i === 0 || p === 'agents' || (prev === 'agents' && agentsEndsConnected) || p === 'log' || p === 'loops' || prev === 'loops'
+              i === 0 || p === 'agents' || (prev === 'agents' && agentsEndsConnected) || p === 'loops' || prev === 'loops'
                 ? null
                 : rail(`link-${p}`, p === 'architect' ? advising : m.isRunning, p === 'architect' ? C.arch : C.main, w)
             return (
-              <Box flexDirection="column">
+              <Box flexDirection="column" {...(fillRows ? (p === 'log' ? { flexGrow: 1 } : { flexShrink: 0 }) : {})}>
                 {link}
                 {draw(p, w)}
                 {p === 'agents' ? expandedPanel(w) : null}
@@ -1362,20 +1388,26 @@ export const register: Register = (on, options) => {
       W,
     )
 
+    const grow = fillRows ? { flexGrow: 1 } : {}
     const body = isWide ? (
-      <Box flexDirection="column">
-        <Box columnGap={2}>
+      <Box flexDirection="column" {...grow}>
+        <Box columnGap={2} flexShrink={0}>
           {column(panels.filter(p => p === 'main' || p === 'architect' || p === 'gate'), colW)}
           {column(panels.filter(p => p === 'agents' || p === 'loops' || p === 'receipt'), colW)}
         </Box>
-        {panels.includes('log') ? logPanel(W) : null}
+        {panels.includes('log') ? (
+          <Box flexDirection="column" {...grow}>
+            {rail('link-log-wide', m.isRunning, C.main, W)}
+            {logPanel(W)}
+          </Box>
+        ) : null}
       </Box>
     ) : (
       column(panels, W)
     )
 
     return (
-      <Box flexDirection="column" width={W}>
+      <Box flexDirection="column" width={W} {...(fillRows ? { minHeight: fillRows } : {})}>
         {/* Below 40 columns the frame's own title names the pane, so the header starts at the model. */}
         {line(
           [

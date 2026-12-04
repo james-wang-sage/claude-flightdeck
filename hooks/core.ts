@@ -266,11 +266,11 @@ export const compactWindowOf = (b: { rawMaxTokens: number; isAutoCompactEnabled:
   b && b.isAutoCompactEnabled && b.rawMaxTokens > 0 && b.rawMaxTokens < window ? b.rawMaxTokens : null
 
 /**
- * What the context gauge measures: the compaction window when one is set smaller than the model's,
- * else the model's window, and the fill of it from the real `tokens` reading. No gauge (null) without one.
+ * What the context gauge measures: the fill of the model's full window from the real `tokens` reading
+ * (local patch: the compaction window is ignored, to match the status line). No gauge (null) without one.
  */
 export const contextFill = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow'>): { pct: number | null; window: number } => {
-  const window = u.compactWindow !== null && u.compactWindow > 0 && u.compactWindow < u.window ? u.compactWindow : u.window
+  const window = u.window
   return { window, pct: u.tokens !== null && window > 0 ? (u.tokens * 100) / window : null }
 }
 
@@ -598,8 +598,8 @@ export const lanes = (cards: AgentCard[], now: number, width: number) => {
 /** How many agent cards sit side by side in `width` cells, 20 each and a gap between: at least one, at most `maxCards`. More agents than that draw as swimlanes. */
 export const cardsFit = (width: number, maxCards: number) => Math.max(1, Math.min(maxCards, Math.floor((width + 1) / 21)))
 
-/** How many log lines fit: what the other panels leave, never fewer than 4 nor more than 8. */
-export const logRows = (bodyRows: number, used: number) => Math.max(4, Math.min(8, bodyRows - used - 3))
+/** How many log lines fit: what the other panels leave, never fewer than 4 nor more than the 60 kept. */
+export const logRows = (bodyRows: number, used: number) => Math.max(4, Math.min(60, bodyRows - used - 3))
 
 /** Legend items that fit on one row of `width` cells, in order; the rest are dropped. */
 export const fitLegend = <T extends { label: string }>(items: T[], width: number) => {
