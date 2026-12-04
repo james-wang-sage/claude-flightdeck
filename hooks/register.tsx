@@ -177,6 +177,9 @@ async function migrate($: EngineInterface) {
 /** Rows a docked terminal pane shows past `scroll.bodyRows`, measured by eye on 2.1.337 (one blank row). */
 const DOCK_SPARE_ROWS = 0
 
+/** How long the agents panel stays once every agent has ended. */
+const AGENTS_LINGER_MS = 5000
+
 const LOG_KEEP = 200
 let logBack = 0
 let isLogScrollable = false
@@ -483,11 +486,20 @@ export const register: Register = (on, options) => {
 
   // Local patch: a message the person types while a turn runs enters that turn and raises no
   // turn.start, so it would be missing from the log. prompt.submit carries the running turn's id then.
+  // A message logged as it was typed mid-turn, should it open the next turn instead: logged once.
+  const loggedMidTurn = new Map<string, number>()
+  const isLoggedMidTurn = (text: string, now: number) => {
+    const at = loggedMidTurn.get(text)
+    loggedMidTurn.delete(text)
+    return at !== undefined && now - at < 5 * 60_000
+  }
   on('prompt.submit', async ($, e, next) => {
     const r = await next(e)
     const kind = e.origin?.kind
     if (e.turnId && !e.command && !e.isMeta && (kind === 'composer' || kind === 'bridge') && !('drop' in (r ?? {}))) {
       await say($, 'you', promptLine(redact(e.text)).text)
+      loggedMidTurn.set(e.text, await $.clock.now())
+      if (loggedMidTurn.size > 20) loggedMidTurn.delete(loggedMidTurn.keys().next().value as string)
     }
     return r
   })
@@ -516,6 +528,8 @@ export const register: Register = (on, options) => {
     if (back && a && a.ids.includes(back.from)) {
       const advice = adviceLine(back.body)
       if (advice && advice !== a.lastAdvice) await noteAdvice($, cfg, advice)
+    } else if (e.text && isLoggedMidTurn(e.text, now)) {
+      // Typed during the last turn and logged then; that turn ended before taking it, so it opens this one.
     } else if (e.text && !(await settleTaskNotices($, e.text))) {
       // Masked before the cut, so a key the cut would split is masked whole.
       const p = promptLine(redact(e.text))
@@ -937,11 +951,14 @@ export const register: Register = (on, options) => {
     const hasCacheNote = ca.isKnown && ca.missCauses.length > 0
     const bgAll = normalizeBackground(bgRaw).filter(b => isBackgroundLive(b, now))
     const bgNote = bgAll.length > 0 ? ` · ${bgAll.length} bg` : ''
+    // The agents panel shows while one runs and for AGENTS_LINGER_MS after the last ends; the 1.5 s beat hides it.
+    const lastEnd = Math.max(0, ...cards.map(c => c.endedAt ?? 0))
+    const agentsShown = cards.length > 0 && (running.length > 0 || now - lastEnd < AGENTS_LINGER_MS)
     const isEmpty: Record<Panel, boolean> = {
       main: false,
       architect: !showArchitect,
       gate: g.recent.length === 0 && gateSummary(g).total === 0,
-      agents: cards.length === 0,
+      agents: !agentsShown,
       loops: lp.length === 0,
       background: bgAll.length === 0,
       receipt: !m.isRunning && !r,
@@ -1554,7 +1571,7 @@ export const register: Register = (on, options) => {
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (cards.length > 0 ? 2 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (!agentsShown ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (agentsShown ? 2 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever

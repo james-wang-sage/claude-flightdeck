@@ -1808,3 +1808,37 @@ test('a rate-limit window warns like the context: the warning colour from 80%, t
   expect([await colorAt(79), await colorAt(80), await colorAt(90)]).toEqual(['inactive', 'warning', 'error'])
 })
 
+test('a message typed mid-turn that opens the next turn instead is logged once', async ($, on) => {
+  engine(on)
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  await $.turn.start({ text: 'go', turnId: 'DQ1' })
+  await $.prompt.submit({ text: 'queued while it ran', wait: false, turnId: 'DQ1', origin: { kind: 'composer' } })
+  await $.turn.complete({ turnId: 'DQ1', reason: 'answer' } as never)
+  await $.turn.start({ text: 'queued while it ran', turnId: 'DQ2' })
+  await $.turn.complete({ turnId: 'DQ2', reason: 'answer' } as never)
+  await $.turn.start({ text: 'queued while it ran', turnId: 'DQ3' }) // the same words typed again: a new line
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text', text: /^queued while it ran$/ })).length).toBe(2)
+  await ui.unmount()
+})
+
+test('the agents panel hides 5 s after the last agent ends', async ($, on) => {
+  const clock = engine(on)
+  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'h1' }))
+  await $.turn.start({ text: 'go', turnId: 'H0' })
+  await $.agent.spawn(spawn('general-purpose', 'Audit the lexer'))
+  await clock.advance(3000)
+  await $.turn.complete({ answer: 'ok', durationMs: 10, isAborted: false, turnId: 'H1', agentId: 'h1', reason: 'answer' })
+  const shown = async () => {
+    const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+    const t = await ui.find({ type: 'Text', text: /^agents · / })
+    await ui.unmount()
+    return t !== undefined
+  }
+  const atEnd = await shown()
+  await clock.advance(4000)
+  const at4s = await shown()
+  await clock.advance(2000)
+  expect([atEnd, at4s, await shown()]).toEqual([true, true, false])
+})
+
