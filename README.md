@@ -7,10 +7,10 @@
 
 > **This fork** (`james-wang-sage/claude-flightdeck`) carries local changes on top of upstream `scasella/claude-flightdeck`: mid-turn messages in the session log, a full-height log pane, no connectors between panels, the last request's ttft on the usage line, a prompt-cache panel above the log, swimlanes capped at five, the advisor's model and consults on the main box's title row, Advisor/Gate labels by default, Claude Code's status line hidden while the pane is drawn, every tool call in the session log (a run of ordinary ones folded into one counted line), 200 log lines that scroll inside the pane, and the status line off by default. The ctx gauge, and the status line when turned on, measure context against the model's full window (1M on Opus 5.5), never the smaller auto-compact window that `used_percentage` uses: 267k of context reads 27%, not 67%. The personal status line `~/.claude/statusline-command.sh` uses the same measure, so the two agree. See the commits after `626cc0b`.
 >
-> - **Ship a change**: bump `version` in `.claude-plugin/plugin.json` (`0.6.2-jw.10` → `0.6.2-jw.11`), run `claude plugin test .` (all green), push, then `claude plugin marketplace update claude-flightdeck && claude plugin update flightdeck@claude-flightdeck`. An unchanged version reads as "already at the latest version".
+> - **Ship a change**: stage it (`git add <files>`), write the commit message to a file, then `bin/ship.sh 0.6.2-jw.N <message-file>` with the next `N` (the current version is in `.claude-plugin/plugin.json`). It sets the version, runs `bin/check.sh`, commits, pushes, waits for CI on that commit, updates the installed plugin and checks it matches the repo; finish with `/reload-plugins`. An unchanged version reads as "already at the latest version", so the script refuses one.
 > - **Update in place, never reinstall**: `claude plugin marketplace remove` and `claude plugin uninstall` (even with `--keep-data`) delete the plugin's `/config` options from `~/.claude/settings.json` (`pluginConfigs`). If a reinstall is unavoidable, save `jq '.pluginConfigs["flightdeck@claude-flightdeck"]' ~/.claude/settings.json` first and write it back after.
 > - **Merge upstream**: `git fetch upstream && git merge upstream/main`, then set the version to the new upstream release plus `-jw.1` and rerun the tests.
-> - **CI**: `.github/workflows/ci.yml` also typechecks with `tsc`, which needs types a running Claude Code writes, so it only runs in CI; GitHub Actions must be enabled for this fork (Actions tab). It runs on push and PR; run it by hand with `gh workflow run CI -R james-wang-sage/claude-flightdeck`.
+> - **CI**: `bin/check.sh` runs CI's checks locally, every Claude Code in the `ci.yml` matrix plus `tsc` against the types its `types: true` engine writes (about 30 s once the engines are cached in `~/.cache/flightdeck-ci/`). `git config core.hooksPath .githooks` runs it before every push. CI itself ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on push and PR; GitHub Actions must be enabled for this fork; run it by hand with `gh workflow run CI -R james-wang-sage/claude-flightdeck`.
 
 **A Claude Code mod that puts a live agent dashboard in your terminal**: context and cost, an advisor timeline, every permission check, and your subagents as cards or swimlanes. Every number comes from a real session event, and nothing leaves your machine.
 
@@ -75,6 +75,19 @@ https://github.com/user-attachments/assets/9ad0fcc3-c81c-427a-a743-f7b6c49f5885
 | **loops** | model loops that match no card: workflow agents, compactions, memory forks | `turn.step` ids no card claims |
 | **receipt** | the running turn, or the last one: duration, agents, edits, errors, cost added | `turn.start`, `turn.complete` |
 | **log** | prompts, spawns, completions, consults, edits, errors and denials; filtered to one agent while you view its transcript | all of the above |
+
+Each log line names who it is about, in a column as wide as the longest fixed name:
+
+| Name | Lines | When |
+| --- | --- | --- |
+| `you` | your prompt, and a message you send mid-turn | a turn opens with text you typed |
+| `engine` | `task notification`, `agent message from …` | a turn opens with text the engine injects in a tag: a background agent's report, a background command ending, a scheduled wake-up |
+| the architect's label (`advisor`) | the moment of a consult, then `advice: …` | each consult |
+| a subagent's name, cut to the column | `spawned · <type>`, `resumed`, `done · <time>`, `hit max_tokens`, and its tool calls | a subagent runs |
+| `gate` | `denied by rule · …` | a permission rule refuses a call |
+| `main` | `context compacted`, and the main model's tool calls | a compaction; any call |
+
+A tool call is one line when it is an edit, fails (`✗`, warning colour) or is refused (`denied`); successive ordinary calls share one dim line counted by tool (`Bash ×9 · Read ×2`). A session that runs no subagent, no background task and no consult shows only `you` and `main`.
 
 Connectors animate only while work flows: a turn is running, an agent is running, or a consult is open. Panels with nothing to show take no room, so a session without subagents shows just the main box and the log.
 

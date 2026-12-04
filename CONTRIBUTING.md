@@ -30,6 +30,20 @@ npx -y @anthropic-ai/claude-code@2.1.289 plugin test .
 
 If a change needs a newer Claude Code, raise the floor in the README and in `ci.yml` together.
 
+`bin/check.sh` runs all of it locally, on every engine of the `ci.yml` matrix, with `tsc` against the types of its `types: true` engine: the API types a newer local Claude Code writes contain what the older engines lack, so the three commands above can pass here and fail in CI. `git config core.hooksPath .githooks` runs it before each push.
+
+## Testing the mod
+
+What the test kit (`claude-code/testing`) does not show at first sight:
+
+- **No `console.log` output.** To see a value, fail on it: `expect(value).toEqual(['DBG'])` prints it in the report.
+- **`ui.drawn()` is the element tree, not text.** Assert with `ui.find` / `ui.findAll`.
+- **`find({ text })` matches every element whose text contains the match, the Boxes around a Text included.** Pass `type: 'Text'` when counting or reading a colour, and add no wrapper Box around a log line's Text (a spacer beside it is fine).
+- **The mock clock starts at 0, and `$.clock` and `$.state` are not there.** Advance with `clock.advance()` from `engine(on)`.
+- **An API newer than the oldest CI engine** (`$.settings`, `ui.panes`, the `StatusLine` site): reach it through a cast, and let its test return early where the engine lacks it.
+- **A test for a fix fails without the fix.** Run it once with the fix reverted (`git show HEAD:<file> > <file>`), then restore: a narrow-pane test whose title was too short to need the fix passed both ways.
+- **The API reference** is the `plugin-authoring` skill's `types/claude-code.d.ts`, under `/private/tmp/claude-<uid>/bundled-skills/<version>/*/plugin-authoring/` while a session runs.
+
 ## Ground rules
 
 - **Real data only.** Every number on the pane must come from a session event. If something is inferred, label it in the pane and in the README's "What is inferred" section.
