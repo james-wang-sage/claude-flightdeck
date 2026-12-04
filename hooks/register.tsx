@@ -714,7 +714,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'StatusLine' } as never, async ($, e, next) => {
     const panes = await ($.ui as unknown as { panes: () => Promise<readonly { id: string; isPlaced: boolean }[]> }).panes().catch(() => [])
     if (!panes.some(p => p.id === PANE && p.isPlaced)) return next(e)
-    const { Box } = $.ui.resolve(e)
+    // The site is drawn on the terminal alone.
+    const { Box } = $.ui.resolve(e as unknown as { surface: 'terminal'; plugin: string; component: Uncapitalize<string> })
     return <Box />
   })
   on('ui.open', async ($, e, next) => {

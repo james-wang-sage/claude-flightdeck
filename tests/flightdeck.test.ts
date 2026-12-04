@@ -1579,7 +1579,7 @@ test("Claude Code's status line hides while the pane is drawn, and comes back on
   for (const [shown, isHidden] of [[[open], true], [[{ ...open, isPlaced: false }], false], [[], false]] as const) {
     panes = [...shown]
     const ui = await $.ui.mount({ ...statusLine, surface: 'terminal' } as never)
-    expect(await ui.keepsBeneath()).toBe(!isHidden) // the engine's own status line, kept or left out
+    expect(await (ui as unknown as { keepsBeneath: () => Promise<boolean> }).keepsBeneath()).toBe(!isHidden) // the engine's own status line, kept or left out
     await ui.unmount()
   }
 })
