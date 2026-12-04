@@ -1689,7 +1689,7 @@ test('background shells and monitors show in their panel until their notice ends
   await done.unmount()
 })
 
-test('mono, the default, draws the pane in the text colour and leaves the log its colours', async ($, on) => {
+test('mono, the default, draws the pane and the log in the text colour, but for a log error', async ($, on) => {
   engine(on)
   on('tool.call', () => ({ result: {}, text: 'no', isError: true }))
   await $.turn.start({ text: 'go', turnId: 'M1' })
@@ -1697,6 +1697,8 @@ test('mono, the default, draws the pane in the text colour and leaves the log it
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /· main$/ }))?.props.color).toBe('text')
   expect((await ui.find({ type: 'Text', text: /^Bash → make {2}✗$/ }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: /^go$/ }))?.props.color).toBe('text') // your prompt's line
+  expect((await ui.find({ type: 'Text', text: /^you$/ }))?.props.color).toBe('text')
   await ui.unmount()
 })
 

@@ -211,7 +211,7 @@ export type Colors = Record<'main' | 'agent' | 'gate' | 'cleared' | 'arch' | 'am
 /**
  * `theme` names the person's own theme colours (they follow light, dark and colour-blind themes);
  * `pastel` is fixed hex tuned for dark terminals; `mono` draws everything in the theme's text colour,
- * with its greys for what is secondary, and leaves colour to the session log's lines.
+ * with its greys for what is secondary: the session log's errors are the one colour it keeps.
  */
 export const PALETTES: Record<Palette, Colors> = {
   theme: {

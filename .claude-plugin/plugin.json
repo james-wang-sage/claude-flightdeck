@@ -1,6 +1,6 @@
 {
   "name": "flightdeck",
-  "version": "0.6.2-jw.14",
+  "version": "0.6.2-jw.15",
   "description": "Flightdeck: a live agent dashboard for Claude Code. Main model vitals, an on-call architect, every permission check, subagent cards and swimlanes, a turn receipt and a session log, all from real session events",
   "author": {
     "name": "Stephen Casella",
@@ -93,7 +93,7 @@
     },
     "palette": {
       "title": "Palette",
-      "description": "mono draws the pane in one colour (the session log keeps its colours); theme follows your Claude Code theme (light, dark, colour-blind); pastel is fixed colours tuned for dark terminals",
+      "description": "mono draws the pane in one colour and its greys (a session log error is the one colour left); theme follows your Claude Code theme (light, dark, colour-blind); pastel is fixed colours tuned for dark terminals",
       "type": "string",
       "options": [
         "mono",

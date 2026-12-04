@@ -161,7 +161,7 @@ In `/config`, or under `pluginConfigs[<id>].options` in your user `settings.json
 | `paneColumns` | `66` | columns the docked pane asks for, 40 or more. Claude Code caps the dock at 45% of the terminal, and a width you dragged it to, in this session or an earlier one, wins. The wide layout starts at 110, so it needs a terminal of about 245 columns, or `layout: wide` |
 | `motion` | `while-active` | `off` keeps connectors still |
 | `moments` | `true` | show the inferred consult moments |
-| `palette` | `mono` | `mono` draws the pane in the theme's text colour and its greys, the session log keeping its colours; `theme` colours each panel from your theme; `pastel` uses fixed colours tuned for dark terminals |
+| `palette` | `mono` | `mono` draws the pane in the theme's text colour and its greys, a session log error the one colour left; `theme` colours each panel from your theme; `pastel` uses fixed colours tuned for dark terminals |
 | `openOnStart` | `true` | ask to open the pane when a session starts |
 | `statusLine` | `false` | context, running agents, consults and denials in the status line |
 

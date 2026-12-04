@@ -362,8 +362,8 @@ async function noteMode($: EngineInterface, mode: string | undefined) {
 export const register: Register = (on, options) => {
   const cfg = parseConfig(options)
   const C = PALETTES[cfg.palette]
-  // The session log's lines keep their colours under mono: who did what is the one place colour reads at a glance.
-  const LC = PALETTES[cfg.palette === 'mono' ? 'theme' : cfg.palette]
+  // Under mono the session log is monochrome too, but for its errors: the one colour left in the pane.
+  const LC = cfg.palette === 'mono' ? { ...PALETTES.mono, warn: PALETTES.theme.warn } : C
   // tool.check carries no loop id; the tool.call around it does, keyed by the call's id.
   const callLoop = new Map<string, string | null>()
 
