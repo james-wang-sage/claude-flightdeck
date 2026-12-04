@@ -10,6 +10,7 @@ import {
   DEFAULT_MAIN,
   DEFAULT_ROSTER,
   DEFAULT_TURN,
+  DEFAULT_CACHE,
   DEFAULT_USAGE,
   DEFAULT_VIEW,
   EDIT_TOOLS,
@@ -58,6 +59,10 @@ import {
   marksIn,
   momentOf,
   normalize,
+  cacheAfterStep,
+  cacheFromReading,
+  fmtMissCause,
+  hitPct,
   normalizeCard,
   normalizeGate,
   normalizeLog,
@@ -88,6 +93,7 @@ const TITLE = 'Flightdeck'
 const meta = atom({ plugin: 'flightdeck', key: 'meta' } as const, { schemaVersion: SCHEMA_VERSION })
 const main = atom({ plugin: 'flightdeck', key: 'main' } as const, DEFAULT_MAIN)
 const usage = atom({ plugin: 'flightdeck', key: 'usage' } as const, DEFAULT_USAGE)
+const cacheState = atom({ plugin: 'flightdeck', key: 'cache' } as const, DEFAULT_CACHE)
 const architect = atom({ plugin: 'flightdeck', key: 'architect' } as const, DEFAULT_ARCHITECT)
 const gate = atom({ plugin: 'flightdeck', key: 'gate' } as const, DEFAULT_GATE)
 const agents = atom({ plugin: 'flightdeck', key: 'agents' } as const, [])
@@ -223,6 +229,7 @@ async function resetAll($: EngineInterface) {
   await update($, log, () => [])
   await update($, turn, () => DEFAULT_TURN)
   await update($, receipt, () => null)
+  await update($, cacheState, () => DEFAULT_CACHE)
   await update($, view, () => DEFAULT_VIEW)
   // The context gauge waits for the next measurement rather than showing the pre-clear fill.
   await update($, usage, x => ({ ...normalize(DEFAULT_USAGE, x), pct: null, tokens: null }))
@@ -271,6 +278,7 @@ export const register: Register = (on, options) => {
     // A resumed session has a fill to draw already: its compaction window is read now, not at its first
     // measurement. Any other start forgets the last reading (the setting may have changed) for that one to read.
     const resumedWindow = u && u.context.tokens !== undefined && u.context.window > 0 ? u.context.window : 0
+    if (u?.promptCache) await update($, cacheState, x => cacheFromReading(normalize(DEFAULT_CACHE, x), u.promptCache))
     if (u) {
       await update($, usage, x => ({
         ...normalize(DEFAULT_USAGE, x),
@@ -414,6 +422,12 @@ export const register: Register = (on, options) => {
       const result = await s.result
       const speed = result.usage ? stepSpeed(sentAt, firstAt) : null
       if (speed) await update($, main, m => ({ ...normalize(DEFAULT_MAIN, m), speed }))
+      // Each request moves the cache's expiry, and session.measure need not fire for every one: read it here too.
+      const stepUsage = result.usage
+      if (stepUsage) {
+        const after = await $.session.usage().catch(() => null)
+        await update($, cacheState, x => cacheFromReading(cacheAfterStep(normalize(DEFAULT_CACHE, x), stepUsage), after?.promptCache))
+      }
       // Marked here, not at the next request: two compactions can come with one response between them.
       if (result.usage && !hasFill) await update($, usage, x => afterResponse(normalize(DEFAULT_USAGE, x)))
       return result
@@ -467,6 +481,7 @@ export const register: Register = (on, options) => {
         limits: e.rateLimits.map(limitOf),
       }
     })
+    if (e.promptCache) await update($, cacheState, x => cacheFromReading(normalize(DEFAULT_CACHE, x), e.promptCache))
     if (e.changed.includes('context')) await refreshStatus($, cfg)
     const done = await next(e)
     if (isStale) {
@@ -693,7 +708,7 @@ export const register: Register = (on, options) => {
     const hasClient = 'Client' in els
     const hasRail = hasClient && !faulted.has(faultKey(e.surface, 'rail.tsx'))
     const hasClock = hasClient && !faulted.has(faultKey(e.surface, 'elapsed.tsx'))
-    const [m, u, a, g, cards, lp, lines, t, r, v, now, mono] = await Promise.all([
+    const [m, u, a, g, cards, lp, lines, t, r, v, cs, now, mono] = await Promise.all([
       getMain($),
       getUsage($),
       getArchitect($),
@@ -704,6 +719,7 @@ export const register: Register = (on, options) => {
       getTurn($),
       read($, receipt),
       getView($),
+      read($, cacheState),
       $.clock.now(),
       (monoRead ??= readMono($)),
     ])
@@ -719,6 +735,12 @@ export const register: Register = (on, options) => {
     const showArchitect = a.consults.length > 0 || a.ids.length > 0
     const motion = cfg.motion && hasRail
     // A panel with nothing to show yet takes no room: most sessions never spawn an agent.
+    // The prompt cache is warm or cold by its expiry against now, not by a stored flag: no event marks it
+    // cold when it lapses, and the 1.5 s redraw moves the countdown.
+    const ca = normalize(DEFAULT_CACHE, cs)
+    const cacheLeft = ca.expiresAt === null ? 0 : ca.expiresAt - now
+    const isCacheWarm = cacheLeft > 0
+    const hasCacheNote = ca.isKnown && ca.missCauses.length > 0
     const isEmpty: Record<Panel, boolean> = {
       main: false,
       architect: !showArchitect,
@@ -726,6 +748,7 @@ export const register: Register = (on, options) => {
       agents: cards.length === 0,
       loops: lp.length === 0,
       receipt: !m.isRunning && !r,
+      cache: !ca.isKnown && ca.last === null,
       log: false,
     }
     const panels = cfg.panels.filter(p => !isEmpty[p])
@@ -1197,9 +1220,46 @@ export const register: Register = (on, options) => {
       )
     }
 
+    // ---- cache: the prompt cache in one line, most telling first (a narrow pane drops from the end), and a
+    // second line only after a miss, for why
+    const cachePanel = (w: number) => {
+      const lastHit = ca.last ? hitPct(ca.last) : null
+      const totalHit = hitPct(ca.total)
+      return (
+        <Box flexDirection="column" borderStyle="round" borderColor={C.main} borderDimColor paddingX={1} width={w}>
+          {line(
+            [
+              {
+                spans: [
+                  { text: ca.isKnown ? (isCacheWarm ? '● ' : '○ ') : '– ', color: !ca.isKnown ? C.faint : isCacheWarm ? C.gate : C.warn },
+                  { text: 'cache ', dim: true },
+                  ca.isKnown
+                    ? { text: isCacheWarm ? fmtTimer(cacheLeft) : 'cold', color: isCacheWarm ? C.gate : C.warn }
+                    : { text: '?', dim: true },
+                ],
+              },
+              ca.ttl ? { spans: [{ text: ca.ttl, dim: true }] } : null,
+              lastHit !== null
+                ? { lead: 1, spans: [{ text: 'hit ', dim: true }, { text: `${lastHit}%`, color: C.text }, ...(totalHit !== null ? [{ text: ` Σ${totalHit}%`, dim: true }] : [])] }
+                : null,
+              ca.recacheTokens !== null ? { lead: 1, spans: [{ text: `↻${kTokens(ca.recacheTokens)}`, dim: true }] } : null,
+              ca.last ? { lead: 1, spans: [{ text: `r${kTokens(ca.last.read)} w${kTokens(ca.last.write)}`, dim: true }] } : null,
+              ca.total.read + ca.total.write > 0
+                ? { lead: 1, spans: [{ text: `Σr${kTokens(ca.total.read)} w${kTokens(ca.total.write)}`, dim: true }] }
+                : null,
+            ],
+            w - 4,
+          )}
+          {hasCacheNote ? (
+            <Text color={C.warn} wrap="truncate">{`miss: ${ca.missCauses.map(fmtMissCause).join(', ')}`}</Text>
+          ) : null}
+        </Box>
+      )
+    }
+
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('cache') ? 3 + (hasCacheNote ? 1 : 0) : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
@@ -1252,7 +1312,9 @@ export const register: Register = (on, options) => {
                 ? loopsPanel(w)
                 : p === 'receipt'
                   ? receiptPanel(w)
-                  : logPanel(w)
+                  : p === 'cache'
+                    ? cachePanel(w)
+                    : logPanel(w)
 
     // Panels with the flow between them; the agents panel draws its own rails.
     const column = (ps: Panel[], w: number) => {
@@ -1396,6 +1458,7 @@ export const register: Register = (on, options) => {
           {column(panels.filter(p => p === 'main' || p === 'architect' || p === 'gate'), colW)}
           {column(panels.filter(p => p === 'agents' || p === 'loops' || p === 'receipt'), colW)}
         </Box>
+        {panels.includes('cache') ? <Box flexShrink={0}>{cachePanel(W)}</Box> : null}
         {panels.includes('log') ? (
           <Box flexDirection="column" {...grow}>
             {rail('link-log-wide', m.isRunning, C.main, W)}

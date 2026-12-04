@@ -16,6 +16,23 @@ export type Main = {
   speed?: { ttftMs: number } | null
 }
 
+/** The main conversation's prompt cache: `session.measure`'s `promptCache` and each main-loop response's usage. */
+export type Cache = {
+  /** Whether the engine has reported a prompt cache at all. */
+  isKnown: boolean
+  /** When the cache expires unless a request reads it first, ms since the epoch; null when nothing is cached. */
+  expiresAt: number | null
+  ttl: '5m' | '1h' | null
+  /** The likely causes of the latest miss, in the engine's words (`ttl_expired_5m`); empty before one. */
+  missCauses: string[]
+  /** The tokens the next request writes again if the cache is cold; null when unknown. */
+  recacheTokens: number | null
+  /** The last main-loop response's input: read from the cache, written to it, sent uncached. */
+  last: { read: number; write: number; fresh: number } | null
+  /** The same, summed over the session. */
+  total: { read: number; write: number; fresh: number }
+}
+
 export type Usage = {
   pct: number | null
   tokens: number | null
@@ -122,6 +139,7 @@ declare module 'claude-code' {
       meta: { schemaVersion: number }
       main: Main
       usage: Usage
+      cache: Cache
       architect: Architect
       gate: Gate
       agents: AgentCard[]

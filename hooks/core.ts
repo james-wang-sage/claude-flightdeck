@@ -4,6 +4,7 @@
 import type {
   AgentCard,
   Architect,
+  Cache,
   Bucket,
   Check,
   Gate,
@@ -26,6 +27,15 @@ export const SCHEMA_VERSION = 2
 // ---------------------------------------------------------------- defaults
 
 export const DEFAULT_MAIN: Main = { model: '', effort: '', mode: '', steps: 0, isRunning: false, speed: null }
+export const DEFAULT_CACHE: Cache = {
+  isKnown: false,
+  expiresAt: null,
+  ttl: null,
+  missCauses: [],
+  recacheTokens: null,
+  last: null,
+  total: { read: 0, write: 0, fresh: 0 },
+}
 export const DEFAULT_USAGE: Usage = {
   pct: null,
   tokens: null,
@@ -97,8 +107,8 @@ export const normalizeLog = (stored: unknown): LogLine[] =>
 
 // ---------------------------------------------------------------- config
 
-export type Panel = 'main' | 'architect' | 'gate' | 'agents' | 'loops' | 'receipt' | 'log'
-const PANELS: readonly Panel[] = ['main', 'architect', 'gate', 'agents', 'loops', 'receipt', 'log']
+export type Panel = 'main' | 'architect' | 'gate' | 'agents' | 'loops' | 'receipt' | 'cache' | 'log'
+const PANELS: readonly Panel[] = ['main', 'architect', 'gate', 'agents', 'loops', 'receipt', 'cache', 'log']
 
 export type Config = {
   architect: RegExp
@@ -597,6 +607,35 @@ export const lanes = (cards: AgentCard[], now: number, width: number) => {
 
 /** How many agent cards sit side by side in `width` cells, 20 each and a gap between: at least one, at most `maxCards`. More agents than that draw as swimlanes. */
 export const cardsFit = (width: number, maxCards: number) => Math.max(1, Math.min(maxCards, Math.floor((width + 1) / 21)))
+
+// ---------------------------------------------------------------- prompt cache
+
+/** A `promptCache` reading kept as reported; none leaves the cache as it was. */
+export const cacheFromReading = (
+  c: Cache,
+  p: { expiresAt?: number; ttl: '5m' | '1h'; lastMissCauses?: readonly string[]; recacheTokens?: number } | undefined,
+): Cache =>
+  p
+    ? { ...c, isKnown: true, expiresAt: p.expiresAt ?? null, ttl: p.ttl, missCauses: [...(p.lastMissCauses ?? [])], recacheTokens: p.recacheTokens ?? null }
+    : c
+
+/** One main-loop response's input added in: what it read from the cache, wrote to it, and sent uncached. */
+export const cacheAfterStep = (
+  c: Cache,
+  u: { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number },
+): Cache => {
+  const last = { read: u.cache_read_input_tokens ?? 0, write: u.cache_creation_input_tokens ?? 0, fresh: u.input_tokens ?? 0 }
+  return { ...c, last, total: { read: c.total.read + last.read, write: c.total.write + last.write, fresh: c.total.fresh + last.fresh } }
+}
+
+/** The share of input read from the cache, as a whole percentage; null with no input. */
+export const hitPct = (x: { read: number; write: number; fresh: number }) => {
+  const all = x.read + x.write + x.fresh
+  return all > 0 ? Math.round((x.read / all) * 100) : null
+}
+
+/** A miss cause in short words: `tools_changed` → `tools`, `ttl_expired_5m` → `ttl expired 5m`. */
+export const fmtMissCause = (c: string) => c.replace(/_changed$/, '').replace(/_/g, ' ')
 
 /** How many log lines fit: what the other panels leave, never fewer than 4 nor more than the 60 kept. */
 export const logRows = (bodyRows: number, used: number) => Math.max(4, Math.min(60, bodyRows - used - 3))

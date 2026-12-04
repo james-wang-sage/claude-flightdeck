@@ -53,6 +53,11 @@ import {
   trimRecent,
   startConsult,
   stepSpeed,
+  DEFAULT_CACHE,
+  cacheAfterStep,
+  cacheFromReading,
+  fmtMissCause,
+  hitPct,
 } from '../hooks/core'
 import type { Check } from '../types'
 
@@ -212,7 +217,7 @@ test('consults open, close by id, and draw on a shared timeline', () => {
 
 test('config is read leniently: bad values fall back to defaults', () => {
   const d = parseConfig({})
-  expect([d.maxCards, d.paneColumns, d.layout, d.motion, d.moments, d.panels.length]).toEqual([3, 66, 'auto', true, true, 7])
+  expect([d.maxCards, d.paneColumns, d.layout, d.motion, d.moments, d.panels.length]).toEqual([3, 66, 'auto', true, true, 8])
   expect(d.architect.test('fable-advisor:fable-advisor')).toBe(true)
   expect(d.statusLine).toBe(false) // off unless turned on
   const c = parseConfig({ architectPattern: '([', maxCards: 99, layout: 'diagonal', panels: 'log, gate ,nope,gate', motion: 'off' })
@@ -1491,4 +1496,66 @@ test('with motion off, no connector is drawn from 2.1.299 either', { plugins: [m
   const { named, lines } = await facesAt($, on, kit => (kit ? '2.1.299' : '2.1.295'))
   expect(lines).toEqual([])
   expect(named).toEqual([]) // only the connectors asked for the face
+})
+
+test('the prompt cache keeps each reading as reported and sums each response into the session', () => {
+  const read = cacheFromReading(DEFAULT_CACHE, { expiresAt: 5000, ttl: '1h', lastMissCauses: ['tools_changed'], recacheTokens: 150_000 })
+  expect(read).toEqual({ ...DEFAULT_CACHE, isKnown: true, expiresAt: 5000, ttl: '1h', missCauses: ['tools_changed'], recacheTokens: 150_000 })
+  expect(cacheFromReading(read, undefined)).toBe(read) // no reading: unchanged
+  expect(cacheFromReading(read, { ttl: '5m' })).toMatchObject({ expiresAt: null, missCauses: [], recacheTokens: null })
+  const one = cacheAfterStep(DEFAULT_CACHE, { input_tokens: 10, cache_read_input_tokens: 900, cache_creation_input_tokens: 90 })
+  const two = cacheAfterStep(one, { input_tokens: 0, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0 })
+  expect(two.last).toEqual({ read: 1000, write: 0, fresh: 0 })
+  expect(two.total).toEqual({ read: 1900, write: 90, fresh: 10 })
+  expect(hitPct(one.last!)).toBe(90)
+  expect(hitPct(two.total)).toBe(95)
+  expect(hitPct({ read: 0, write: 0, fresh: 0 })).toBeNull()
+  expect(fmtMissCause('tools_changed')).toBe('tools')
+  expect(fmtMissCause('ttl_expired_5m')).toBe('ttl expired 5m')
+})
+
+test('the cache panel sits above the log: warm with its countdown, cold once it lapses, and why it last missed', async ($, on) => {
+  const clock = engine(on)
+  on('session.measure', (_$, e) => ({ changed: e.changed }))
+  const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 152_000, cache_creation_input_tokens: 1_200, model: 'claude-opus-5-5' }
+  on('turn.step', async function* () {
+    yield { kind: 'stop' as const, stopReason: 'end_turn' as const, usage }
+    return { turnId: 'S1', index: 0, answer: '', toolUses: [], stopReason: 'end_turn' as const, usage }
+  })
+  const before = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await before.find({ text: /^cache $/ })).toBeUndefined() // nothing reported yet: no panel
+  await before.unmount()
+  await $.session.measure({
+    context: { window: 200_000 },
+    rateLimits: [],
+    // The mock clock starts at 0: 59 minutes left of an hour's cache.
+    promptCache: { isWarm: true, expiresAt: 3_540_000, ttl: '1h', lastMissCauses: ['tools_changed', 'ttl_expired_5m'], recacheTokens: 152_000 },
+    changed: ['promptCache'],
+  })
+  const s = $.turn.step({ turnId: 'S1', index: 0, model: 'claude-opus-5-5', messageCount: 1 })
+  for await (const _ of s) void _
+  await s.result
+  for (const cols of [24, 40, 66, 120]) {
+    const ui = await $.ui.mount({ ...pane(cols), surface: 'terminal' })
+    expect(await ui.find({ text: /^59:00$/ })).toBeDefined() // the countdown, even at 24 columns
+    if (cols >= 40) expect(await ui.find({ text: /^99%$/ })).toBeDefined()
+    expect(await ui.find({ text: /^miss: tools, ttl expired 5m$/ })).toBeDefined()
+    await ui.unmount()
+  }
+  const spills: string[] = []
+  for (const surface of ['terminal', 'desktop'] as const) {
+    for (const cols of [24, 28, 32, 36, 40, 64, 120]) {
+      for (const placement of ['dock', 'inline'] as const) {
+        const ui = await $.ui.mount({ ...pane(cols), props: { ...pane(cols).props, placement }, surface })
+        for (const sp of spillsOf(await ui.drawn(), cols)) spills.push(`${surface} ${placement} ${cols}: ${sp}`)
+        await ui.unmount()
+      }
+    }
+  }
+  expect(spills).toEqual([])
+  await clock.advance(3_541_000)
+  const later = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await later.find({ text: /^cold$/ })).toBeDefined()
+  expect(await later.find({ text: /^↻152k$/ })).toBeDefined()
+  await later.unmount()
 })

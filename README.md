@@ -5,9 +5,9 @@
 [![Claude Code 2.1.289+](https://img.shields.io/badge/Claude%20Code-2.1.289%2B%20mod-d97757.svg)](https://claude.com/blog/claude-code-mods)
 [![Listed on statuslin.es](https://img.shields.io/badge/listed%20on-statuslin.es-c96442)](https://statuslin.es/mods/flightdeck)
 
-> **This fork** (`james-wang-sage/claude-flightdeck`) carries local changes on top of upstream `scasella/claude-flightdeck`: mid-turn messages in the session log, a full-height log pane, no connectors between panels, the last request's ttft on the usage line, and the status line off by default. The ctx gauge, and the status line when turned on, measure context against the model's full window (1M on Opus 5.5), never the smaller auto-compact window that `used_percentage` uses: 267k of context reads 27%, not 67%. The personal status line `~/.claude/statusline-command.sh` uses the same measure, so the two agree. See the commits after `626cc0b`.
+> **This fork** (`james-wang-sage/claude-flightdeck`) carries local changes on top of upstream `scasella/claude-flightdeck`: mid-turn messages in the session log, a full-height log pane, no connectors between panels, the last request's ttft on the usage line, a prompt-cache panel above the log, swimlanes capped at five, and the status line off by default. The ctx gauge, and the status line when turned on, measure context against the model's full window (1M on Opus 5.5), never the smaller auto-compact window that `used_percentage` uses: 267k of context reads 27%, not 67%. The personal status line `~/.claude/statusline-command.sh` uses the same measure, so the two agree. See the commits after `626cc0b`.
 >
-> - **Ship a change**: bump `version` in `.claude-plugin/plugin.json` (`0.6.2-jw.1` → `0.6.2-jw.2`), run `claude plugin test .` (66/66 green), push, then `claude plugin marketplace update claude-flightdeck && claude plugin update flightdeck@claude-flightdeck`. An unchanged version reads as "already at the latest version".
+> - **Ship a change**: bump `version` in `.claude-plugin/plugin.json` (`0.6.2-jw.3` → `0.6.2-jw.4`), run `claude plugin test .` (all green), push, then `claude plugin marketplace update claude-flightdeck && claude plugin update flightdeck@claude-flightdeck`. An unchanged version reads as "already at the latest version".
 > - **Update in place, never reinstall**: `claude plugin marketplace remove` and `claude plugin uninstall` (even with `--keep-data`) delete the plugin's `/config` options from `~/.claude/settings.json` (`pluginConfigs`). If a reinstall is unavoidable, save `jq '.pluginConfigs["flightdeck@claude-flightdeck"]' ~/.claude/settings.json` first and write it back after.
 > - **Merge upstream**: `git fetch upstream && git merge upstream/main`, then set the version to the new upstream release plus `-jw.1` and rerun the tests.
 > - **CI**: `.github/workflows/ci.yml` also typechecks with `tsc`, which needs types a running Claude Code writes, so it only runs in CI; GitHub Actions must be enabled for this fork (Actions tab). It runs on push and PR; run it by hand with `gh workflow run CI -R james-wang-sage/claude-flightdeck`.
@@ -141,7 +141,7 @@ In `/config`, or under `pluginConfigs[<id>].options` in your user `settings.json
 | `matchDescriptions` | `false` | also match agent descriptions, not just type names |
 | `architectLabel` | `ARCHITECT` | the architect's name in the pane |
 | `gateLabel` | `GATE` | the permission panel's name |
-| `panels` | `main,architect,gate,agents,loops,receipt,log` | which panels show, in order |
+| `panels` | `main,architect,gate,agents,loops,receipt,cache,log` | which panels show, in order |
 | `layout` | `auto` | `mini`, `compact`, `wide`, or `auto` (mini inline, wide from 110 columns docked) |
 | `maxCards` | `3` | cards side by side before swimlanes (1–6); fewer if the pane is too narrow |
 | `paneColumns` | `66` | columns the docked pane asks for, 40 or more. Claude Code caps the dock at 45% of the terminal, and a width you dragged it to, in this session or an earlier one, wins. The wide layout starts at 110, so it needs a terminal of about 245 columns, or `layout: wide` |
