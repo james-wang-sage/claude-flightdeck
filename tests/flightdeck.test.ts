@@ -327,7 +327,7 @@ test('a fresh session draws on every surface and width, empty panels hidden', as
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     for (const cols of [40, 60, 86, 120]) {
       const ui = await $.ui.mount({ ...pane(cols), surface })
-      expect(await ui.find({ text: /· main$/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /· main$/ })).toBeDefined()
       expect(await ui.find({ text: /session log/ })).toBeDefined()
       expect(await ui.find({ text: /agents ·/ })).toBeUndefined() // no subagents: no agents panel
       expect(await ui.find({ text: /permissions/ })).toBeUndefined() // no checks yet: no gate panel
@@ -370,7 +370,7 @@ test('/clear starts the pane fresh', async ($, on) => {
 test('colours come from the theme by default, raw hex only when asked', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  const title = await ui.find({ text: /· main$/ })
+  const title = await ui.find({ type: 'Text', text: /· main$/ })
   expect(title?.props.color).toBe('claude')
   await ui.unmount()
 })
@@ -378,7 +378,7 @@ test('colours come from the theme by default, raw hex only when asked', async ($
 test('pastel keeps the fixed dark-terminal colours', { options: { palette: 'pastel' } }, async ($, on) => {
   engine(on)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect((await ui.find({ text: /· main$/ }))?.props.color).toBe('#7dd3fc')
+  expect((await ui.find({ type: 'Text', text: /· main$/ }))?.props.color).toBe('#7dd3fc')
   await ui.unmount()
 })
 
@@ -455,12 +455,14 @@ test('the server-side advisor is read from assistant rows: consulting, then on c
   await row([{ type: 'server_tool_use', id: 'srv1', name: 'advisor', input: {} }])
   const mid = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect(await mid.find({ text: /ARCHITECT · advising/ })).toBeDefined()
+  expect(await mid.find({ text: /^◆ architect advising$/ })).toBeDefined() // on the main box's title row too
   expect(await mid.find({ text: /◆ before a plan/ })).toBeDefined()
   await mid.unmount()
 
   await row([{ type: 'advisor_tool_result', tool_use_id: 'srv1', content: { type: 'advisor_redacted_result' } }])
   const after = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect(await after.find({ text: /ARCHITECT · on call/ })).toBeDefined()
+  expect(await after.find({ text: /^◇ architect ×1 · \d+s ago$/ })).toBeDefined()
   expect(await after.find({ text: /^1$/ })).toBeDefined()
   await after.unmount()
 })
@@ -1559,4 +1561,18 @@ test('the cache panel sits above the log: warm with its countdown, cold once it 
   expect(await later.find({ text: /^cold$/ })).toBeDefined()
   expect(await later.find({ text: /^↻152k$/ })).toBeDefined()
   await later.unmount()
+})
+
+test("Claude Code's status line hides while the pane is drawn, and comes back once it is not", async ($, on) => {
+  engine(on)
+  let panes: { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }[] = []
+  on('ui.panes', () => ({ value: panes }))
+  const statusLine = { plugin: 'flightdeck', component: 'StatusLine' as const, props: { text: 'ctx 27% · $13.71', isManaged: false, isWorking: false, rows: 1 } }
+  const open = { id: 'flightdeck', title: 'Flightdeck', isShown: true, isFocused: false, isPlaced: true }
+  for (const [shown, isHidden] of [[[open], true], [[{ ...open, isPlaced: false }], false], [[], false]] as const) {
+    panes = [...shown]
+    const ui = await $.ui.mount({ ...statusLine, surface: 'terminal' } as never)
+    expect(await ui.keepsBeneath()).toBe(!isHidden) // the engine's own status line, kept or left out
+    await ui.unmount()
+  }
 })

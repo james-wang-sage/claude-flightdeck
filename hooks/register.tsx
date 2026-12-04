@@ -707,6 +707,25 @@ export const register: Register = (on, options) => {
   // engine says it is that new, read once per load.
   let monoRead: Promise<boolean> | null = null
 
+  // Claude Code's status line is this dashboard in small: hidden while the pane is drawn, back once the
+  // pane is closed or waits unplaced. Opening and closing redraw it at once; the 1.5 s beat covers the rest.
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    const panes = await $.ui.panes().catch(() => [])
+    if (!panes.some(p => p.id === PANE && p.isPlaced)) return next(e)
+    const { Box } = $.ui.resolve(e)
+    return <Box />
+  })
+  on('ui.open', async ($, e, next) => {
+    const opened = await next(e)
+    $.ui.invalidate('ui.render')
+    return opened
+  })
+  on('ui.close', async ($, e, next) => {
+    const closed = await next(e)
+    $.ui.invalidate('ui.render')
+    return closed
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const els = $.ui.resolve(e)
     const { Box, Text, Button } = els
@@ -847,16 +866,35 @@ export const register: Register = (on, options) => {
     const effortN = { low: 1, medium: 2, high: 3, xhigh: 4, max: 4 }[m.effort] ?? 0
     const ctxFill = contextFill(u)
     const ctxGauge = ctxFill.pct !== null ? gauge(ctxFill.pct, 10) : null
-    const mainPanel = (w: number) => (
+    // The title row: the model, then the architect where one has been seen, then the state at the right.
+    // What the row cannot hold wraps under it, never cut.
+    const mainState = m.isRunning ? '● working' : '○ idle'
+    const lastArch = a.consults[a.consults.length - 1]
+    const archLabel = cfg.architectLabel.toLowerCase()
+    const archPiece: Piece | null = !showArchitect
+      ? null
+      : {
+          lead: 1,
+          spans: [
+            {
+              text: advising
+                ? `◆ ${archLabel} advising`
+                : `◇ ${archLabel} ×${a.consults.length}${lastArch ? ` · ${fmtDuration(now - (lastArch.endAt ?? lastArch.at))} ago` : ''}`,
+              color: C.arch,
+            },
+          ],
+        }
+    const mainPanel = (w: number) => {
+      const titleRows = rowsOf([{ spans: [{ text: `${modelName} · main`, color: C.main, bold: true }] }, archPiece], w - 4 - cellWidth(mainState) - 1)
+      return (
       <Box flexDirection="column" borderStyle="round" borderColor={C.main} paddingX={1} width={w}>
         <Box justifyContent="space-between">
-          <Text color={C.main} bold wrap="truncate">
-            {modelName} · main
-          </Text>
+          {line(titleRows[0] ?? [], w - 4 - cellWidth(mainState) - 1)}
           <Box flexShrink={0}>
-            <Text color={m.isRunning ? C.main : C.dim}>{m.isRunning ? '● working' : '○ idle'}</Text>
+            <Text color={m.isRunning ? C.main : C.dim}>{mainState}</Text>
           </Box>
         </Box>
+        {titleRows.slice(1).map(r => line(r, w - 4))}
         {line(
           [
             {
@@ -917,7 +955,8 @@ export const register: Register = (on, options) => {
             )
           : null}
       </Box>
-    )
+      )
+    }
 
     // ---- architect
     const lastConsult = a.consults[a.consults.length - 1]
