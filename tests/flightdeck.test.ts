@@ -1765,3 +1765,21 @@ test('under mono a log line is one grey but yours; a refusal is marked ✗ in it
   await ui.unmount()
 })
 
+test('under mono the advisor moment that fired stands out by brightness, not hue', async ($, on) => {
+  engine(on)
+  await $.turn.start({ text: 'go', turnId: 'MO1' })
+  await $.session
+    .append({
+      message: { type: 'assistant', role: 'assistant', content: [{ type: 'server_tool_use', id: 'srvM', name: 'advisor', input: {} }] as never },
+      door: 'response',
+      origin: { kind: 'model', model: 'claude-opus-5-5' } as never,
+      uuid: 'uMO1',
+    })
+    .catch(() => undefined)
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  const on1 = await ui.find({ type: 'Text', text: /^◆ before a plan$/ })
+  const off = await ui.find({ type: 'Text', text: /^◇ before done$/ })
+  expect([on1?.props.color, on1?.props.bold, off?.props.color]).toEqual(['#f2f2f2', true, 'subtle'])
+  await ui.unmount()
+})
+

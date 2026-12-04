@@ -1177,7 +1177,8 @@ export const register: Register = (on, options) => {
               {(['before a plan', 'error repeats', 'before done'] as const).map(mo => {
                 const isOn = lastConsult?.moment === mo
                 return (
-                  <Text color={isOn ? C.arch : C.dim} bold={isOn}>
+                  // Under mono the moment that fired is near-white and the others faint: one grey would read as none.
+                  <Text color={isOn ? (cfg.palette === 'mono' ? YOU_MONO : C.arch) : cfg.palette === 'mono' ? C.faint : C.dim} bold={isOn}>
                     {isOn ? '◆' : '◇'} {mo}
                   </Text>
                 )
