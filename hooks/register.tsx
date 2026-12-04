@@ -1026,7 +1026,7 @@ export const register: Register = (on, options) => {
           </Text>
           {cards.length > 0 ? (
             <Box flexShrink={0}>
-              <Text color={C.faint}>{`1-${Math.min(cards.length, useLanes ? 6 : fit)}${isNarrow ? '' : ' expand'}`}</Text>
+              <Text color={C.faint}>{`1-${Math.min(cards.length, useLanes ? 5 : fit)}${isNarrow ? '' : ' expand'}`}</Text>
             </Box>
           ) : null}
         </Box>
@@ -1040,7 +1040,7 @@ export const register: Register = (on, options) => {
         )
       }
       if (useLanes) {
-        const shown = cards.slice(-6)
+        const shown = cards.slice(-5) // the newest five lanes
         // A lane is its glyph, a label, the bar and a clock: below 34 columns the label narrows, below
         // 36 the bar, so a 24-column pane still holds it. From 40 they are as they always were.
         const labelW = Math.min(17, Math.max(7, w - 17))
@@ -1198,8 +1198,8 @@ export const register: Register = (on, options) => {
     }
 
     // ---- log: whatever rows the other panels leave, 4 to 60
-    // The main box's speed line, the legend's gap and the gap above the log are a row each.
-    const used = 2 + legendGap + 5 + (m.speed ? 1 : 0) + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(6, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + 7
+    // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
