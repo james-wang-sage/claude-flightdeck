@@ -122,6 +122,9 @@ export type Background = {
   deadline: number | null
   /** A monitor's events so far. */
   events: number
+  /** When it ended, and how (`completed`, `stopped`, …); null and '' while it runs. Kept after it ends. */
+  endAt: number | null
+  end: string
 }
 
 export type Turn = {

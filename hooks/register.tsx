@@ -78,6 +78,7 @@ import {
   ctxLevel,
   normalizeBackground,
   isBackgroundLive,
+  backgroundEndOf,
   taskNotices,
   promptLine,
   handbackOf,
@@ -277,24 +278,28 @@ async function noteBackgroundStart($: EngineInterface, e: { tool: string }, resu
     startAt: now,
     deadline: isMonitor && timeout !== null ? now + timeout : null,
     events: 0,
+    endAt: null,
+    end: '',
   }
-  await update($, background, l => [...normalizeBackground(l).filter(b => b.id !== id && isBackgroundLive(b, now)), task].slice(-20))
+  // Ended tasks stay, so the panel shows them again when the next one starts.
+  await update($, background, l => [...normalizeBackground(l).filter(b => b.id !== id), task].slice(-20))
 }
 
 async function endBackground($: EngineInterface, id: string, status: string) {
   const [list, now] = await Promise.all([read($, background), $.clock.now()])
-  if (!normalizeBackground(list).some(x => x.id === id)) {
+  const known = normalizeBackground(list).find(x => x.id === id)
+  if (!known || known.endAt !== null) {
     // Ended before its start was recorded: the start, when it comes, is dropped.
-    endedEarly.add(id)
+    if (!known) endedEarly.add(id)
     if (endedEarly.size > 50) endedEarly.delete(endedEarly.values().next().value as string)
     return false
   }
-  // Claimed in one update: of a TaskStop and a notice racing, only the one that removes it logs.
+  // Claimed in one update: of a TaskStop and a notice racing, only the one that marks it ended logs.
   let b: Background | undefined
   await update($, background, l => {
     const all = normalizeBackground(l)
-    b = all.find(x => x.id === id)
-    return all.filter(x => x.id !== id)
+    b = all.find(x => x.id === id && x.endAt === null)
+    return all.map(x => (x === b ? { ...x, endAt: now, end: status } : x))
   })
   if (!b) return false
   const isOk = status === 'completed' || status === 'success'
@@ -328,7 +333,7 @@ async function settleTaskNotices($: EngineInterface, text: string) {
       continue
     }
     const list = normalizeBackground(await read($, background))
-    if (!list.some(b => b.id === n.id)) {
+    if (!list.some(b => b.id === n.id && b.endAt === null)) {
       isAllKnown = false
       continue
     }
@@ -949,7 +954,11 @@ export const register: Register = (on, options) => {
     const cacheLeft = ca.expiresAt === null ? 0 : ca.expiresAt - now
     const isCacheWarm = cacheLeft > 0
     const hasCacheNote = ca.isKnown && ca.missCauses.length > 0
-    const bgAll = normalizeBackground(bgRaw).filter(b => isBackgroundLive(b, now))
+    const bgList = normalizeBackground(bgRaw)
+    const bgAll = bgList.filter(b => isBackgroundLive(b, now))
+    // Like the agents: shown while one runs and for AGENTS_LINGER_MS after the last ends, its rows kept for next time.
+    const bgLastEnd = Math.max(0, ...bgList.map(b => backgroundEndOf(b, now) ?? 0))
+    const bgShown = bgAll.length > 0 || (bgList.length > 0 && now - bgLastEnd < AGENTS_LINGER_MS)
     const bgNote = bgAll.length > 0 ? ` · ${bgAll.length} bg` : ''
     // The agents panel shows while one runs and for AGENTS_LINGER_MS after the last ends; the 1.5 s beat hides it.
     const lastEnd = Math.max(0, ...cards.map(c => c.endedAt ?? 0))
@@ -960,7 +969,7 @@ export const register: Register = (on, options) => {
       gate: g.recent.length === 0 && gateSummary(g).total === 0,
       agents: !agentsShown,
       loops: lp.length === 0,
-      background: bgAll.length === 0,
+      background: !bgShown,
       receipt: !m.isRunning && !r,
       cache: !ca.isKnown && ca.last === null,
       log: false,
@@ -1470,11 +1479,13 @@ export const register: Register = (on, options) => {
 
     // ---- background shells and monitors: the newest five, each with its running time
     const backgroundPanel = (w: number) => {
-      if (bgAll.length === 0) return null
+      if (!bgShown) return null
       return (
         <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} width={w}>
           <Text dimColor wrap="truncate">{`background · ${bgAll.length} running`}</Text>
-          {bgAll.slice(-5).map(b =>
+          {bgList.slice(-5).map(b => {
+            const endAt = backgroundEndOf(b, now)
+            return (
             line(
               [
                 { spans: [{ text: b.kind === 'monitor' ? 'mon' : 'sh ', color: C.agent }] },
@@ -1482,17 +1493,21 @@ export const register: Register = (on, options) => {
                 {
                   spans: [
                     {
-                      text: [fmtDuration(now - b.startAt), b.events ? `${b.events} ev` : '', b.deadline !== null ? `${fmtDuration(Math.max(0, b.deadline - now))} left` : '']
+                      text: (endAt !== null
+                        ? [b.end === 'completed' || b.end === 'success' ? 'done' : b.end || 'ended', fmtDuration(endAt - b.startAt), b.events ? `${b.events} ev` : '']
+                        : [fmtDuration(now - b.startAt), b.events ? `${b.events} ev` : '', b.deadline !== null ? `${fmtDuration(Math.max(0, b.deadline - now))} left` : '']
+                      )
                         .filter(x => x !== '')
                         .join(' · '),
-                      ...(TICK !== null ? { color: TICK } : { dim: true }),
+                      ...(TICK !== null && endAt === null ? { color: TICK } : { dim: true }),
                     },
                   ],
                 },
               ],
               w - 4,
-            ),
-          )}
+            )
+            )
+          })}
         </Box>
       )
     }
@@ -1571,7 +1586,7 @@ export const register: Register = (on, options) => {
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (!agentsShown ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (agentsShown ? 2 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (!agentsShown ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (agentsShown ? 2 : 0) + (panels.includes('background') && bgShown ? 3 + Math.min(5, bgList.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever

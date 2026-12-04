@@ -1652,7 +1652,8 @@ test('background shells and monitors show in their panel until their notice ends
   const clock = engine(on)
   on('tool.call', (_$, e) => {
     const tool = String((e as { tool?: unknown }).tool)
-    if (tool === 'Bash') return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, text: 'started' }
+    const cmd = String((e as { command?: unknown }).command)
+    if (tool === 'Bash') return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: cmd === 'make' ? 'b2' : 'b1' }, text: 'started' }
     if (tool === 'Monitor') return { result: { taskId: 'm1', timeoutMs: 300_000 }, text: 'armed' }
     if (tool === 'TaskStop') return { result: { message: 'stopped', task_id: 'm1', task_type: 'local_monitor' }, text: 'stopped' }
     return { result: {}, text: 'ok' }
@@ -1680,7 +1681,9 @@ test('background shells and monitors show in their panel until their notice ends
     .append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text: notice('b1', 'completed', 'Background command "Run the tests" completed') }] as never }, uuid: 'bgu2' } as never)
     .catch(() => undefined)
   const after = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await after.find({ type: 'Text', text: /^Run the tests$/ })).toBeUndefined()
+  // An ended task keeps its row, marked done, while the panel shows.
+  expect(await after.find({ type: 'Text', text: /^done · 5s$/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /^background · 1 running$/ })).toBeDefined()
   expect(await after.find({ type: 'Text', text: /· 1 ev ·/ })).toBeDefined()
   expect(await after.find({ type: 'Text', text: /^Run the tests · done · 5s$/ })).toBeDefined()
   expect(await after.find({ type: 'Text', text: /task notification/ })).toBeUndefined() // ours, not an engine line
@@ -1688,9 +1691,20 @@ test('background shells and monitors show in their panel until their notice ends
 
   await $.tool.call({ tool: 'TaskStop', task_id: 'm1' } as never)
   const done = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await done.find({ type: 'Text', text: /^background · /})).toBeUndefined()
+  expect(await done.find({ type: 'Text', text: /^background · 0 running$/ })).toBeDefined() // the last just ended
   expect(await done.find({ type: 'Text', text: /^Watch CI · stopped · 5s · 1 events$/ })).toBeDefined()
   await done.unmount()
+  await clock.advance(6000)
+  const later = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await later.find({ type: 'Text', text: /^background · / })).toBeUndefined() // hidden 5 s after
+  await later.unmount()
+  // The next task brings the panel back, the earlier rows with it.
+  await $.tool.call({ tool: 'Bash', command: 'make', description: 'Build it', run_in_background: true } as never)
+  const again = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await again.find({ type: 'Text', text: /^background · 1 running$/ })).toBeDefined()
+  expect(await again.find({ type: 'Text', text: /^Run the tests$/ })).toBeDefined()
+  expect(await again.find({ type: 'Text', text: /^Build it$/ })).toBeDefined()
+  await again.unmount()
 })
 
 test('mono, the default, draws the pane and the log in grey, your lines near-white and a log error in colour', async ($, on) => {

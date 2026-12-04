@@ -116,11 +116,16 @@ export const normalizeBackground = (stored: unknown): Background[] =>
       startAt: typeof b.startAt === 'number' ? b.startAt : 0,
       deadline: typeof b.deadline === 'number' ? b.deadline : null,
       events: typeof b.events === 'number' ? b.events : 0,
+      endAt: typeof b.endAt === 'number' ? b.endAt : null,
+      end: typeof b.end === 'string' ? b.end : '',
     }))
 
 /** A background task that ends with no notice we saw (a monitor past its deadline) leaves after this. */
 export const BACKGROUND_GRACE_MS = 60_000
-export const isBackgroundLive = (b: Background, now: number) => b.deadline === null || now < b.deadline + BACKGROUND_GRACE_MS
+/** When a task ended: its notice's time, or a monitor's deadline plus the grace when no notice came; null while it runs. */
+export const backgroundEndOf = (b: Background, now: number) =>
+  b.endAt ?? (b.deadline !== null && now >= b.deadline + BACKGROUND_GRACE_MS ? b.deadline + BACKGROUND_GRACE_MS : null)
+export const isBackgroundLive = (b: Background, now: number) => backgroundEndOf(b, now) === null
 
 /**
  * The task notifications in a text: each one's task id and, when it says the task ended, its status.
