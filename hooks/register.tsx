@@ -571,10 +571,10 @@ export const register: Register = (on, options) => {
           .map(c => (c.id === id ? noteTool(c, { tool: e.tool, text, isError: hasFailed || ran.deny !== undefined }) : c)),
       )
     }
-    // The log keeps what is worth a glance: refusals, errors and edits; the rest is on the cards.
+    // Every call is logged: refusals and errors in the warning colour, edits plain, the rest dim.
     if (ran.deny !== undefined) await say($, await whoIs($, e.agentId), `${text}  denied`, 'error', e.agentId ?? null)
     else if (hasFailed) await say($, await whoIs($, e.agentId), `${text}  ✗`, 'error', e.agentId ?? null)
-    else if (isEdit) await say($, await whoIs($, e.agentId), text, 'info', e.agentId ?? null)
+    else await say($, await whoIs($, e.agentId), text, isEdit ? 'info' : 'tool', e.agentId ?? null)
     if (isSettled || !didRun) await refreshStatus($, cfg)
     return ran
   })
@@ -1348,7 +1348,7 @@ export const register: Register = (on, options) => {
                 {l.who}
               </Text>
             </Box>
-            <Text color={l.kind === 'error' ? C.warn : C.text} wrap="truncate">
+            <Text color={l.kind === 'error' ? C.warn : l.kind === 'tool' ? C.dim : C.text} wrap="truncate">
               {l.text}
             </Text>
           </Box>

@@ -106,7 +106,8 @@ export type LogLine = {
   who: string
   text: string
   agentId: string | null
-  kind: 'info' | 'error' | 'consult' | 'done'
+  /** tool: a call that ran and is neither an edit nor an error, drawn dim. */
+  kind: 'info' | 'error' | 'consult' | 'done' | 'tool'
 }
 
 export type Turn = {

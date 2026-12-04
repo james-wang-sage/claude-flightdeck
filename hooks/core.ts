@@ -102,7 +102,7 @@ export const normalizeLog = (stored: unknown): LogLine[] =>
     who: String(l.who ?? ''),
     text: String(l.text ?? ''),
     agentId: typeof l.agentId === 'string' ? l.agentId : null,
-    kind: l.kind === 'error' || l.kind === 'consult' || l.kind === 'done' ? l.kind : 'info',
+    kind: l.kind === 'error' || l.kind === 'consult' || l.kind === 'done' || l.kind === 'tool' ? l.kind : 'info',
   }))
 
 // ---------------------------------------------------------------- config

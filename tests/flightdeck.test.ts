@@ -1583,3 +1583,25 @@ test("Claude Code's status line hides while the pane is drawn, and comes back on
     await ui.unmount()
   }
 })
+
+test('every tool call is logged: the ordinary ones dim, edits plain, failures in the warning colour', async ($, on) => {
+  engine(on)
+  on('tool.call', (_$, e) => (String((e as { command?: unknown }).command ?? '').includes('fail') ? { result: {}, text: 'no', isError: true } : { result: {}, text: 'ok' }))
+  await $.turn.start({ text: 'go', turnId: 'T9' })
+  await $.tool.call({ tool: 'Bash', command: 'gh run list' } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/repo/hooks/core.ts' } as never)
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/hooks/register.tsx', old_string: 'a', new_string: 'b' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'make fail' } as never)
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  const colorOf = async (re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.props.color
+  const dim = await colorOf(/^Bash → gh run list$/)
+  expect(dim).toBeDefined()
+  expect(await colorOf(/^Read → hooks\/core\.ts$/)).toBe(dim)
+  const edit = await colorOf(/^Edit → hooks\/register\.tsx$/)
+  expect(edit).toBeDefined()
+  expect(edit).not.toBe(dim)
+  const failed = await colorOf(/^Bash → make fail {2}✗$/)
+  expect(failed).toBeDefined()
+  expect([dim, edit]).not.toContain(failed)
+  await ui.unmount()
+})
