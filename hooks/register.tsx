@@ -970,14 +970,18 @@ export const register: Register = (on, options) => {
       )
 
     // A start time of 0 is unknown (state saved before it was recorded): no clock, not decades.
-    const clock = (key: string, since: number, endAt: number | null, color: string) =>
-      since <= 0 ? (
+    // Under mono a clock still running is near-white, the pane's one moving thing; a stopped one keeps its grey.
+    const TICK = cfg.palette === 'mono' ? YOU_MONO : null
+    const clock = (key: string, since: number, endAt: number | null, grey: string) => {
+      const color = TICK !== null && endAt === null ? TICK : grey
+      return since <= 0 ? (
         <Text color={color}>—</Text>
       ) : hasClock ? (
         <els.Client key={key} module="./elapsed.tsx" props={{ since, now, endAt, color }} />
       ) : (
         <Text color={color}>{fmtTimer((endAt ?? now) - since)}</Text>
       )
+    }
 
     const isTerminal = e.surface === 'terminal'
     // A row of marks (gate checks, loop dots), sized by `marksIn`. Should a surface draw them wider
@@ -1462,7 +1466,7 @@ export const register: Register = (on, options) => {
                       text: [fmtDuration(now - b.startAt), b.events ? `${b.events} ev` : '', b.deadline !== null ? `${fmtDuration(Math.max(0, b.deadline - now))} left` : '']
                         .filter(x => x !== '')
                         .join(' · '),
-                      dim: true,
+                      ...(TICK !== null ? { color: TICK } : { dim: true }),
                     },
                   ],
                 },
@@ -1519,7 +1523,7 @@ export const register: Register = (on, options) => {
           spans: [
             { text: ca.isKnown ? (isCacheWarm ? '● ' : '○ ') : '– ', color: !ca.isKnown ? C.faint : isCacheWarm ? C.gate : C.warn },
             { text: 'cache ', dim: true },
-            ca.isKnown ? { text: isCacheWarm ? fmtTimer(cacheLeft) : 'cold', color: isCacheWarm ? C.gate : C.warn } : { text: '?', dim: true },
+            ca.isKnown ? { text: isCacheWarm ? fmtTimer(cacheLeft) : 'cold', color: isCacheWarm ? (TICK ?? C.gate) : C.warn } : { text: '?', dim: true },
           ],
         },
         ca.ttl ? { spans: [{ text: ca.ttl, dim: true }] } : null,

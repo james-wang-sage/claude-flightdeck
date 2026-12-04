@@ -1783,3 +1783,15 @@ test('under mono the advisor moment that fired stands out by brightness, not hue
   await ui.unmount()
 })
 
+test('under mono the running turn clock is near-white', async ($, on) => {
+  const clock = engine(on)
+  await clock.advance(60_000)
+  on('tool.call', () => ({ result: {}, text: 'ok' }))
+  await $.turn.start({ text: 'go', turnId: 'CK1' })
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  const turnClock = await ui.find({ key: 'turn-clock' })
+  const props = turnClock?.props as { color?: string; props?: { color?: string } } | undefined
+  expect(props?.props?.color ?? props?.color).toBe('#f2f2f2')
+  await ui.unmount()
+})
+
