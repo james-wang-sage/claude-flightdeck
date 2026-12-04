@@ -3,8 +3,14 @@
 # ci.yml matrix, then tsc against the types the `types: true` leg's engine writes.
 # The versions are read from ci.yml, so this follows the matrix. Engines are kept in
 # ~/.cache/flightdeck-ci/<version>; the first run of a version downloads it.
+# Usage: bin/check.sh [<commit>]. It checks a copy of what is committed or pushed: the
+# index (the next commit) by default, or <commit>; unstaged edits never reach it.
 set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+tree=$(mktemp -d)
+trap 'rm -rf "$tree"' EXIT
+if [ $# -ge 1 ]; then git archive "$1" | tar -x -C "$tree"; else git checkout-index -a --prefix="$tree/"; fi
+cd "$tree"
 ci=.github/workflows/ci.yml
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/flightdeck-ci"
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1

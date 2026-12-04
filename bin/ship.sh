@@ -39,6 +39,6 @@ gh run view "$run" -R "$repo" --json jobs -q '.jobs[] | "\(.name): \(.conclusion
 claude plugin marketplace update "$market" | tail -1
 claude plugin update "$plugin@$market" | tail -1
 installed="$HOME/.claude/plugins/cache/$market/$plugin/$version"
-differs=$(git ls-files | while read -r f; do cmp -s "$f" "$installed/$f" || echo "$f"; done)
+differs=$(git ls-files | while read -r f; do git show "HEAD:$f" | cmp -s - "$installed/$f" || echo "$f"; done)
 [ -z "$differs" ] || { echo "ship: the installed $version differs from the repo in:" >&2; echo "$differs" | head >&2; exit 1; }
 echo "== $version installed and matches the repo: run /reload-plugins"

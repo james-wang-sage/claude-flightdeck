@@ -1,3 +1,7 @@
 #!/usr/bin/env bash
 # Runs CI's checks before a push. Enable once per clone: git config core.hooksPath .githooks
-exec "$(git rev-parse --show-toplevel)/bin/check.sh"
+# Checks each commit being pushed (stdin: <local ref> <local sha> <remote ref> <remote sha>).
+check="$(git rev-parse --show-toplevel)/bin/check.sh"
+while read -r _ sha _ _; do
+  [ "$sha" = 0000000000000000000000000000000000000000 ] || "$check" "$sha"
+done

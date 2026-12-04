@@ -41,11 +41,15 @@ What the test kit (`claude-code/testing`) does not show at first sight:
 - **`find({ text })` matches every element whose text contains the match, the Boxes around a Text included.** Pass `type: 'Text'` when counting or reading a colour, and add no wrapper Box around a log line's Text (a spacer beside it is fine).
 - **The mock clock starts at 0, and `$.clock` and `$.state` are not there.** Advance with `clock.advance()` from `engine(on)`.
 - **An API newer than the oldest CI engine** (`$.settings`, `ui.panes`, the `StatusLine` site): reach it through a cast, and let its test return early where the engine lacks it.
-- **A test for a fix fails without the fix.** Run it once with the fix reverted (`git show HEAD:<file> > <file>`), then restore: a narrow-pane test whose title was too short to need the fix passed both ways.
+- **A test for a fix fails without the fix.** `bin/bites.sh <fixed file>...` runs the tests with those files at HEAD, restores them, and lists what failed: a narrow-pane test whose title was too short to need the fix passed both ways.
+- **Every hook is registered before the test first calls `$`.** A later `on(...)` throws; to vary a result, branch inside the handler registered at the start (on the command, the id).
+- **A live clock is an `els.Client` element, not a Text.** `find({ text })` misses it: find it by its key and read `props.props.color`.
+- **The default palette is `mono`**, and it gives uncoloured text `color: 'inactive'`. A test of a colour sets `{ options: { palette: 'theme' } }` or expects the mono grey.
 - **The API reference** is the `plugin-authoring` skill's `types/claude-code.d.ts`, under `/private/tmp/claude-<uid>/bundled-skills/<version>/*/plugin-authoring/` while a session runs.
 
 ## Ground rules
 
+- **A test's title states only what it asserts.** A claim in the title with no `expect` behind it reads as covered when it is not.
 - **Real data only.** Every number on the pane must come from a session event. If something is inferred, label it in the pane and in the README's "What is inferred" section.
 - **Watch, don't act.** Hooks pass their events on unchanged; Flightdeck never denies, rewrites or delays anything.
 - **Behaviour in `hooks/core.ts`.** Reducers and layout rules are pure functions with tests. `register.tsx` wires them to events and draws.
