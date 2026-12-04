@@ -852,7 +852,7 @@ export const register: Register = (on, options) => {
               w - 4,
             )
           : null}
-        {u.costUsd !== null || u.limits.length > 0
+        {u.costUsd !== null || u.limits.length > 0 || m.speed
           ? line(
               [
                 u.costUsd !== null ? { spans: [{ text: fmtUsd(u.costUsd), color: C.text }] } : null,
@@ -871,11 +871,12 @@ export const register: Register = (on, options) => {
                     ],
                   }
                 }),
+                // The last request's ttft rides at the end of this line; a pane too narrow drops it first.
+                m.speed ? { lead: u.costUsd !== null || u.limits.length > 0 ? 2 : 0, spans: [{ text: `last req ${fmtSpeed(m.speed)}`, dim: true }] } : null,
               ],
               w - 4,
             )
           : null}
-        {m.speed ? <Text dimColor wrap="truncate">{`last req  ${fmtSpeed(m.speed)}`}</Text> : null}
       </Box>
     )
 
