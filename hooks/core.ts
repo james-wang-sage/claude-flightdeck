@@ -349,8 +349,15 @@ export const stepSpeed = (sentAt: number, firstAt: number | null) => (firstAt ==
 export const fmtSpeed = (s: { ttftMs: number }) => `ttft ${(s.ttftMs / 1000).toFixed(1)}s`
 
 /** The compaction window a context breakdown reports: its `rawMaxTokens` when auto-compaction is on and that is smaller than the model's `window`; else null. */
-export const compactWindowOf = (b: { rawMaxTokens: number; isAutoCompactEnabled: boolean } | null | undefined, window: number): number | null =>
-  b && b.isAutoCompactEnabled && b.rawMaxTokens > 0 && b.rawMaxTokens < window ? b.rawMaxTokens : null
+// It compacts at `autoCompactThreshold`, below `rawMaxTokens` by the reserve for the reply (367K of a 400K
+// window): the threshold where an engine gives it, the window where it does not.
+export const compactWindowOf = (
+  b: { rawMaxTokens: number; isAutoCompactEnabled: boolean; autoCompactThreshold?: number } | null | undefined,
+  window: number,
+): number | null => {
+  const at = b && b.isAutoCompactEnabled ? (b.autoCompactThreshold ?? b.rawMaxTokens) : 0
+  return at > 0 && at < window ? at : null
+}
 
 /**
  * What the context gauge measures: the fill of the model's full window from the real `tokens` reading
@@ -362,8 +369,8 @@ export const contextFill = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow'
 }
 
 /**
- * How near the context is to compacting: `warn` from 80% of the point it compacts at (the compaction
- * window when one was read, else the model's), `alert` from 90%. 400K of a 1M window: 32% and 36%.
+ * How near the context is to compacting: `warn` from 80% of the point it compacts at (its threshold
+ * when one was read, else the model's window), `alert` from 90%. 367K of a 1M window: 29% and 33%.
  */
 export const ctxLevel = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow'>): 'ok' | 'warn' | 'alert' => {
   const at = u.compactWindow ?? u.window
@@ -394,7 +401,7 @@ export const claimCompactRead = (u: Usage, window: number): { usage: Usage; isCl
 export const afterCompactRead = (
   u: Usage,
   window: number,
-  b: { rawMaxTokens: number; isAutoCompactEnabled: boolean } | null | undefined,
+  b: { rawMaxTokens: number; isAutoCompactEnabled: boolean; autoCompactThreshold?: number } | null | undefined,
 ): Usage =>
   u.compactFor !== window
     ? u

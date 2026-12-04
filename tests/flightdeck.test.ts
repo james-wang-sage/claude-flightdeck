@@ -817,6 +817,7 @@ test('a breakdown names a compaction window only when auto-compaction is on and 
   expect(compactWindowOf({ ...on, rawMaxTokens: 0 }, 1_000_000)).toBeNull()
   expect(compactWindowOf(undefined, 1_000_000)).toBeNull() // no breakdown: unknown
   expect(compactWindowOf(null, 1_000_000)).toBeNull()
+  expect(compactWindowOf({ ...on, autoCompactThreshold: 367_000 }, 1_000_000)).toBe(367_000) // where it really compacts
 })
 
 /** A session whose `session.usage` answers as a host does: the breakdown only to a call that asks for one. */
