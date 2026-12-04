@@ -155,7 +155,8 @@ In `/config`, or under `pluginConfigs[<id>].options` in your user `settings.json
 | `matchDescriptions` | `true` | also match agent descriptions, not just type names |
 | `architectLabel` | `Advisor` | the architect's name in the pane |
 | `gateLabel` | `Gate` | the permission panel's name |
-| `panels` | `main,architect,gate,agents,loops,receipt,cache,log` | which panels show, in order |
+| `panels` | `main,architect,gate,agents,loops,background,receipt,cache,log` | which panels show, in order; `gate` also needs `gatePanel` |
+| `gatePanel` | `false` | show the gate (permissions) panel; off, `panels` listing `gate` does not bring it back |
 | `layout` | `auto` | `mini`, `compact`, `wide`, or `auto` (mini inline, wide from 110 columns docked) |
 | `maxCards` | `3` | cards side by side before swimlanes (1–6); fewer if the pane is too narrow |
 | `paneColumns` | `66` | columns the docked pane asks for, 40 or more. Claude Code caps the dock at 45% of the terminal, and a width you dragged it to, in this session or an earlier one, wins. The wide layout starts at 110, so it needs a terminal of about 245 columns, or `layout: wide` |

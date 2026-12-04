@@ -200,7 +200,8 @@ export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => {
     architect: safeRegExp(str('architectPattern', ''), 'Advisor'),
     architectLabel: str('architectLabel', 'Advisor'),
     gateLabel: str('gateLabel', 'Gate'),
-    panels: panels.length > 0 ? [...new Set(panels)] : [...PANELS],
+    // The gate panel shows only when `gatePanel` turns it on, whatever `panels` lists.
+    panels: (panels.length > 0 ? [...new Set(panels)] : [...PANELS]).filter(p => p !== 'gate' || bool('gatePanel', false)),
     motion: str('motion', 'while-active') !== 'off',
     moments: bool('moments', true),
     matchDescriptions: bool('matchDescriptions', true),

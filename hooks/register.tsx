@@ -1547,7 +1547,7 @@ export const register: Register = (on, options) => {
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (cards.length > 0 ? 2 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (cards.length > 0 ? 2 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
