@@ -217,7 +217,7 @@ test('consults open, close by id, and draw on a shared timeline', () => {
 
 test('config is read leniently: bad values fall back to defaults', () => {
   const d = parseConfig({})
-  expect([d.maxCards, d.paneColumns, d.layout, d.motion, d.moments, d.panels.length]).toEqual([3, 66, 'auto', true, true, 8])
+  expect([d.maxCards, d.paneColumns, d.layout, d.motion, d.moments, d.panels.length]).toEqual([3, 66, 'auto', true, true, 9])
   expect(d.architect.test('fable-advisor:fable-advisor')).toBe(true)
   expect(d.statusLine).toBe(false) // off unless turned on
   const c = parseConfig({ architectPattern: '([', maxCards: 99, layout: 'diagonal', panels: 'log, gate ,nope,gate', motion: 'off' })
@@ -264,6 +264,12 @@ test('layout math: lanes share one axis, the log gets 4-60 rows, the legend neve
   expect(adviceLine('[Subagent hand-back] header\n\n**Fix card overflow first**')).toBe('Fix card overflow first')
   expect(adviceLine('')).toBe('')
   expect(promptLine('<agent-message from="a1492260715f3be7b"> [Subagent hand-back]')).toEqual({ who: 'engine', text: 'agent message from a1492260' })
+  expect(promptLine('<command-message>retro</command-message>\n<command-name>/retro</command-name>\n<command-args>1 2</command-args>')).toEqual({ who: 'you', text: '/retro 1 2' })
+  expect(promptLine('<local-command-caveat>Caveat</local-command-caveat><command-name>/reload-plugins</command-name>')).toEqual({ who: 'you', text: '/reload-plugins' })
+  expect(promptLine('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "Run tests" completed</summary>\n</task-notification>')).toEqual({
+    who: 'engine',
+    text: 'task notification: Background command "Run tests" completed',
+  })
   expect(receiptOf({ ...DEFAULT_TURN, costAtStart: 5 }, { durationMs: 1, agentsSince: 0, costNow: 5, reason: 'answer' }).costDelta).toBe(null)
   expect(titleLines('Write tinyqueue test suite', 13, 16)).toEqual(['Write', 'tinyqueue test…'])
   expect(titleLines('Short', 13, 16)).toEqual(['Short', ''])
@@ -1637,3 +1643,49 @@ test('a pane too narrow for the title truncates it rather than dropping it', asy
   expect(await ui.find({ type: 'Text', text: /^Opus 5\.5 · main$/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('background shells and monitors show in their panel until their notice ends them, and idle says how many run', async ($, on) => {
+  const clock = engine(on)
+  on('tool.call', (_$, e) => {
+    const tool = String((e as { tool?: unknown }).tool)
+    if (tool === 'Bash') return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, text: 'started' }
+    if (tool === 'Monitor') return { result: { taskId: 'm1', timeoutMs: 300_000 }, text: 'armed' }
+    if (tool === 'TaskStop') return { result: { message: 'stopped', task_id: 'm1', task_type: 'local_monitor' }, text: 'stopped' }
+    return { result: {}, text: 'ok' }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Run the tests', run_in_background: true } as never)
+  await $.tool.call({ tool: 'Monitor', description: 'Watch CI', command: 'gh run watch', timeout_ms: 300_000 } as never)
+  await clock.advance(5000)
+  const during = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await during.find({ type: 'Text', text: /^background$/ })).toBeDefined()
+  expect(await during.find({ type: 'Text', text: /^Run the tests$/ })).toBeDefined()
+  expect(await during.find({ type: 'Text', text: /^Watch CI$/ })).toBeDefined()
+  expect(await during.find({ type: 'Text', text: /4m5\ds left/ })).toBeDefined()
+  expect(await during.find({ type: 'Text', text: /○ idle · 2 bg/ })).toBeDefined()
+  await during.unmount()
+
+  const notice = (id: string, status: string, summary: string) =>
+    `<task-notification>\n<task-id>${id}</task-id>\n${status ? `<status>${status}</status>\n` : ''}<summary>${summary}</summary>\n</task-notification>`
+  // A monitor's event counts on its row; the same notice seen twice counts once.
+  await $.turn.start({ text: notice('m1', '', 'Monitor "Watch CI" event'), turnId: 'B1' })
+  await $.session
+    .append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text: notice('m1', '', 'Monitor "Watch CI" event') }] as never }, uuid: 'bgu1' } as never)
+    .catch(() => undefined)
+  // The shell's end notice reaches a running turn as a stored row.
+  await $.session
+    .append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text: notice('b1', 'completed', 'Background command "Run the tests" completed') }] as never }, uuid: 'bgu2' } as never)
+    .catch(() => undefined)
+  const after = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await after.find({ type: 'Text', text: /^Run the tests$/ })).toBeUndefined()
+  expect(await after.find({ type: 'Text', text: /· 1 ev ·/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /^Run the tests · done · 5s$/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /task notification/ })).toBeUndefined() // ours, not an engine line
+  await after.unmount()
+
+  await $.tool.call({ tool: 'TaskStop', task_id: 'm1' } as never)
+  const done = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await done.find({ type: 'Text', text: /^background$/ })).toBeUndefined()
+  expect(await done.find({ type: 'Text', text: /^Watch CI · stopped · 5s · 1 events$/ })).toBeDefined()
+  await done.unmount()
+})
+

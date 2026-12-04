@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 
-import type { AgentCard, Architect, Bucket, Check, Gate, Layout, LogLine, Loop, Main, Roster, Turn, Usage, View } from '../types'
+import type { AgentCard, Architect, Background, Bucket, Check, Gate, Layout, LogLine, Loop, Main, Roster, Turn, Usage, View } from '../types'
 import {
   DEFAULT_ARCHITECT,
   addCard,
@@ -72,6 +72,9 @@ import {
   parseConfig,
   prettyModel,
   tallyTools,
+  normalizeBackground,
+  isBackgroundLive,
+  taskNotices,
   promptLine,
   handbackOf,
   adviceLine,
@@ -104,6 +107,7 @@ const architect = atom({ plugin: 'flightdeck', key: 'architect' } as const, DEFA
 const gate = atom({ plugin: 'flightdeck', key: 'gate' } as const, DEFAULT_GATE)
 const agents = atom({ plugin: 'flightdeck', key: 'agents' } as const, [])
 const loops = atom({ plugin: 'flightdeck', key: 'loops' } as const, [])
+const background = atom({ plugin: 'flightdeck', key: 'background' } as const, [])
 const log = atom({ plugin: 'flightdeck', key: 'log' } as const, [])
 const turn = atom({ plugin: 'flightdeck', key: 'turn' } as const, DEFAULT_TURN)
 const receipt = atom({ plugin: 'flightdeck', key: 'receipt' } as const, null)
@@ -241,6 +245,69 @@ async function openPane($: EngineInterface, cfg: Config) {
   return $.ui.open({ id: PANE, title: TITLE, columns: cfg.paneColumns, rows: 8 })
 }
 
+// ---------------------------------------------------------------- background shells and monitors
+
+/** A Bash call that went to the background, or a Monitor, starts a task; TaskStop ends one. */
+async function noteBackgroundStart($: EngineInterface, e: { tool: string }, result: unknown) {
+  const r = (result ?? {}) as Record<string, unknown>
+  if (e.tool === 'TaskStop') {
+    if (typeof r.task_id === 'string') await endBackground($, r.task_id, 'stopped')
+    return
+  }
+  const id = e.tool === 'Bash' ? r.backgroundTaskId : e.tool === 'Monitor' ? r.taskId : undefined
+  if (typeof id !== 'string') return
+  const input = e as unknown as Record<string, unknown>
+  const now = await $.clock.now()
+  const isMonitor = e.tool === 'Monitor'
+  const timeout = typeof r.timeoutMs === 'number' && r.timeoutMs > 0 && r.persistent !== true ? r.timeoutMs : null
+  const task: Background = {
+    id,
+    kind: isMonitor ? 'monitor' : 'shell',
+    label: shorten(redact(String(input.description ?? input.command ?? '')), 60),
+    startAt: now,
+    deadline: isMonitor && timeout !== null ? now + timeout : null,
+    events: 0,
+  }
+  await update($, background, l => [...normalizeBackground(l).filter(b => b.id !== id && isBackgroundLive(b, now)), task].slice(-20))
+}
+
+async function endBackground($: EngineInterface, id: string, status: string) {
+  const [list, now] = await Promise.all([read($, background), $.clock.now()])
+  const b = normalizeBackground(list).find(x => x.id === id)
+  if (!b) return false
+  await update($, background, l => normalizeBackground(l).filter(x => x.id !== id))
+  const isOk = status === 'completed' || status === 'success'
+  const what = isOk ? 'done' : status
+  await say($, b.kind, `${b.label || b.id} · ${what} · ${fmtDuration(now - b.startAt)}${b.events ? ` · ${b.events} events` : ''}`, isOk ? 'done' : 'error')
+  return true
+}
+
+// A notification can reach us twice (as a turn's opening text and as the row it is stored in): once each.
+const seenNotices = new Set<string>()
+
+/** Settles the task notifications in a text; true when each one names a task we track (its line is then ours, not the engine's). */
+async function settleTaskNotices($: EngineInterface, text: string) {
+  const notices = taskNotices(text)
+  if (notices.length === 0) return false
+  let isAllKnown = true
+  for (const n of notices) {
+    if (seenNotices.has(n.key)) continue
+    seenNotices.add(n.key)
+    if (seenNotices.size > 200) seenNotices.delete(seenNotices.values().next().value as string)
+    if (n.end !== null) {
+      if (!(await endBackground($, n.id, n.end))) isAllKnown = false
+      continue
+    }
+    const list = normalizeBackground(await read($, background))
+    if (!list.some(b => b.id === n.id)) {
+      isAllKnown = false
+      continue
+    }
+    await update($, background, l => normalizeBackground(l).map(b => (b.id === n.id ? { ...b, events: b.events + 1 } : b)))
+  }
+  return isAllKnown
+}
+
 async function resetAll($: EngineInterface) {
   logBack = 0
   await update($, main, m => ({ ...DEFAULT_MAIN, model: normalize(DEFAULT_MAIN, m).model, mode: normalize(DEFAULT_MAIN, m).mode }))
@@ -248,6 +315,7 @@ async function resetAll($: EngineInterface) {
   await update($, gate, () => DEFAULT_GATE)
   await update($, agents, () => [])
   await update($, loops, () => [])
+  await update($, background, () => [])
   await update($, log, () => [])
   await update($, turn, () => DEFAULT_TURN)
   await update($, receipt, () => null)
@@ -411,7 +479,7 @@ export const register: Register = (on, options) => {
     if (back && a && a.ids.includes(back.from)) {
       const advice = adviceLine(back.body)
       if (advice && advice !== a.lastAdvice) await noteAdvice($, cfg, advice)
-    } else if (e.text) {
+    } else if (e.text && !(await settleTaskNotices($, e.text))) {
       // Masked before the cut, so a key the cut would split is masked whole.
       const p = promptLine(redact(e.text))
       await say($, p.who, p.text)
@@ -569,6 +637,7 @@ export const register: Register = (on, options) => {
     callLoop.set(e.tool_use_id, e.agentId ?? null)
     const ran = await next(e).finally(() => callLoop.delete(e.tool_use_id))
     const didRun = ran.deny === undefined
+    if (didRun && ran.isError !== true) await noteBackgroundStart($, e, (ran as { result?: unknown }).result)
     // Settle this call's pending ask, if it had one; skip the write (and the redraw) otherwise.
     const g0 = await getGate($)
     const isSettled = settleCheck(g0, e.tool_use_id, didRun) !== g0
@@ -613,6 +682,17 @@ export const register: Register = (on, options) => {
 
   // A server-side review tool never reaches tool.call: it shows only in the assistant's rows.
   // Only response rows carry them. A managed plugin may pass user plugins over on other doors.
+  // A background task's notice that reaches a running turn comes as a stored user row, raising no turn.start.
+  on('session.append', async ($, e, next) => {
+    const msg = e.message as unknown as { type?: string; content?: unknown }
+    if (msg.type === 'user') {
+      const blocks = typeof msg.content === 'string' ? [msg.content] : listOf<{ type?: string; text?: unknown }>(msg.content).map(b => (b.type === 'text' ? String(b.text ?? '') : ''))
+      const text = blocks.join('\n')
+      if (text.includes('<task-notification>')) await settleTaskNotices($, text)
+    }
+    return next(e)
+  })
+
   on('session.append', { door: 'response' }, async ($, e, next) => {
     if (!e.agentId && e.message.type === 'assistant') {
       const a = await getArchitect($)
@@ -783,7 +863,7 @@ export const register: Register = (on, options) => {
     const hasClient = 'Client' in els
     const hasRail = hasClient && !faulted.has(faultKey(e.surface, 'rail.tsx'))
     const hasClock = hasClient && !faulted.has(faultKey(e.surface, 'elapsed.tsx'))
-    const [m, u, a, g, cards, lp, lines, t, r, v, cs, now, mono] = await Promise.all([
+    const [m, u, a, g, cards, lp, lines, t, r, v, cs, bgRaw, now, mono] = await Promise.all([
       getMain($),
       getUsage($),
       getArchitect($),
@@ -795,6 +875,7 @@ export const register: Register = (on, options) => {
       read($, receipt),
       getView($),
       read($, cacheState),
+      read($, background),
       $.clock.now(),
       (monoRead ??= readMono($)),
     ])
@@ -816,12 +897,15 @@ export const register: Register = (on, options) => {
     const cacheLeft = ca.expiresAt === null ? 0 : ca.expiresAt - now
     const isCacheWarm = cacheLeft > 0
     const hasCacheNote = ca.isKnown && ca.missCauses.length > 0
+    const bgAll = normalizeBackground(bgRaw).filter(b => isBackgroundLive(b, now))
+    const bgNote = bgAll.length > 0 ? ` · ${bgAll.length} bg` : ''
     const isEmpty: Record<Panel, boolean> = {
       main: false,
       architect: !showArchitect,
       gate: g.recent.length === 0 && gateSummary(g).total === 0,
       agents: cards.length === 0,
       loops: lp.length === 0,
+      background: bgAll.length === 0,
       receipt: !m.isRunning && !r,
       cache: !ca.isKnown && ca.last === null,
       log: false,
@@ -887,7 +971,7 @@ export const register: Register = (on, options) => {
       while (rest.length > 0) {
         const n = Math.max(1, piecesThatFit(rest.map((p, i) => ({ width: widthOf(p), lead: i === 0 ? 0 : p.lead })), room, gap))
         const row = rest.splice(0, n).map((p, i) => (i === 0 ? { ...p, lead: 0 } : p))
-        rows.push(row.length === 1 && row[0] && widthOf(row[0]) > room ? [{ ...row[0], fill: true }] : row)
+        rows.push(row.length === 1 && row[0] && row[0].spans.length === 1 && widthOf(row[0]) > room ? [{ ...row[0], fill: true }] : row)
       }
       return rows
     }
@@ -921,7 +1005,7 @@ export const register: Register = (on, options) => {
     const ctxGauge = ctxFill.pct !== null ? gauge(ctxFill.pct, 10) : null
     // The title row: the model, then the architect where one has been seen, then the state at the right.
     // What the row cannot hold wraps under it, never cut.
-    const mainState = m.isRunning ? '● working' : '○ idle'
+    const mainState = m.isRunning ? '● working' : `○ idle${bgNote}`
     const lastArch = a.consults[a.consults.length - 1]
     const archLabel = cfg.architectLabel
     // The advisor's model shows from the start, before any consult; its consults join it once there are some.
@@ -985,29 +1069,33 @@ export const register: Register = (on, options) => {
             )
           : null}
         {u.costUsd !== null || u.limits.length > 0 || m.speed
-          ? line(
+          ? rowsOf(
               [
-                u.costUsd !== null ? { spans: [{ text: fmtUsd(u.costUsd), color: C.text }] } : null,
-                ...u.limits.slice(0, 2).map((l, i): Piece => {
-                  const lg = gauge(l.pct, 5)
-                  // The time to each reset where the line has room for it: both windows fit from 56 columns,
-                  // so a wide pane's half column (59 at 120) has them; a window that doesn't fit is left out.
+                // Each window's label is three cells and its gauge ten, as the ctx line's, so the two line up;
+                // the cost (a flat plan makes it the least of these) follows the windows.
+                ...u.limits.slice(0, 2).flatMap((l, i): Piece[] => {
+                  const lg = gauge(l.pct, 10)
+                  // The time to each reset where the line has room for it: both windows fit from 56 columns.
                   const resetIn = w >= 56 ? fmtResetIn(l.resetsAt, now) : ''
-                  return {
-                    lead: i > 0 ? 1 : u.costUsd !== null ? 2 : 0,
-                    spans: [
-                      { text: `${limitLabel(l.kind)} `, dim: true },
-                      { text: lg.on, color: l.pct >= 80 ? C.warn : C.main },
-                      { text: lg.off, color: C.faint },
-                      { text: ` ${Math.round(l.pct)}%${resetIn ? ` ↻${resetIn}` : ''}`, dim: true },
-                    ],
-                  }
+                  // Two pieces, so a narrow pane wraps the figures under the gauge rather than losing either.
+                  return [
+                    {
+                      lead: i > 0 ? 1 : 0,
+                      spans: [
+                        { text: `${limitLabel(l.kind).padEnd(3)} `, dim: true },
+                        { text: lg.on, color: l.pct >= 80 ? C.warn : C.main },
+                        { text: lg.off, color: C.faint },
+                      ],
+                    },
+                    { spans: [{ text: `${Math.round(l.pct)}%${resetIn ? ` ↻${resetIn}` : ''}`, dim: true }] },
+                  ]
                 }),
-                // The last request's ttft rides at the end of this line; a pane too narrow drops it first.
-                m.speed ? { lead: u.costUsd !== null || u.limits.length > 0 ? 2 : 0, spans: [{ text: `last req ${fmtSpeed(m.speed)}`, dim: true }] } : null,
+                u.costUsd !== null ? { lead: u.limits.length > 0 ? 2 : 0, spans: [{ text: fmtUsd(u.costUsd), color: C.text }] } : null,
+                // The last request's ttft rides at the end; what the row cannot hold wraps under it.
+                m.speed ? { lead: 2, spans: [{ text: `last req ${fmtSpeed(m.speed)}`, dim: true }] } : null,
               ],
               w - 4,
-            )
+            ).map(r => line(r, w - 4))
           : null}
       </Box>
       )
@@ -1295,6 +1383,38 @@ export const register: Register = (on, options) => {
       )
     }
 
+    // ---- background shells and monitors: the newest five, each with its running time
+    const backgroundPanel = (w: number) => {
+      if (bgAll.length === 0) return null
+      return (
+        <Box flexDirection="column" width={w}>
+          <Box columnGap={1}>
+            <Text bold>background</Text>
+            <Text dimColor>{`${bgAll.length} running`}</Text>
+          </Box>
+          {bgAll.slice(-5).map(b =>
+            line(
+              [
+                { spans: [{ text: b.kind === 'monitor' ? 'mon' : 'sh ', color: C.agent }] },
+                { fill: true, spans: [{ text: b.label || b.id, color: C.text }] },
+                {
+                  spans: [
+                    {
+                      text: [fmtDuration(now - b.startAt), b.events ? `${b.events} ev` : '', b.deadline !== null ? `${fmtDuration(Math.max(0, b.deadline - now))} left` : '']
+                        .filter(x => x !== '')
+                        .join(' · '),
+                      dim: true,
+                    },
+                  ],
+                },
+              ],
+              w,
+            ),
+          )}
+        </Box>
+      )
+    }
+
     // ---- receipt: the turn now, or the last one
     const receiptPanel = (w: number) => {
       const isReview = t.isReviewing
@@ -1369,7 +1489,7 @@ export const register: Register = (on, options) => {
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('background') ? 1 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
@@ -1435,6 +1555,8 @@ export const register: Register = (on, options) => {
               ? agentsPanel(w)
               : p === 'loops'
                 ? loopsPanel(w)
+                : p === 'background'
+                  ? backgroundPanel(w)
                 : p === 'receipt'
                   ? receiptPanel(w)
                   : p === 'cache'
@@ -1453,7 +1575,7 @@ export const register: Register = (on, options) => {
           {ps.map((p, i) => {
             const prev = ps[i - 1]
             const link =
-              i === 0 || p === 'agents' || (prev === 'agents' && agentsEndsConnected) || p === 'loops' || prev === 'loops'
+              i === 0 || p === 'agents' || (prev === 'agents' && agentsEndsConnected) || p === 'loops' || prev === 'loops' || p === 'background' || prev === 'background'
                 ? null
                 : rail(`link-${p}`, p === 'architect' ? advising : m.isRunning, p === 'architect' ? C.arch : C.main, w)
             return (
@@ -1513,7 +1635,7 @@ export const register: Register = (on, options) => {
               {
                 spans: [
                   { text: modelName, color: C.main, bold: true },
-                  { text: m.isRunning ? ' ● working' : ' ○ idle', color: m.isRunning ? C.main : C.dim },
+                  { text: m.isRunning ? ' ● working' : ` ○ idle${bgNote}`, color: m.isRunning ? C.main : C.dim },
                 ],
               },
               mg
@@ -1581,7 +1703,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column" {...grow}>
         <Box columnGap={2} flexShrink={0}>
           {column(panels.filter(p => p === 'main' || p === 'architect' || p === 'gate'), colW)}
-          {column(panels.filter(p => p === 'agents' || p === 'loops' || p === 'receipt'), colW)}
+          {column(panels.filter(p => p === 'agents' || p === 'loops' || p === 'background' || p === 'receipt'), colW)}
         </Box>
         {panels.includes('cache') ? <Box flexShrink={0}>{cachePanel(W)}</Box> : null}
         {panels.includes('log') ? (

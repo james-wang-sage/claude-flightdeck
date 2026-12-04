@@ -4,6 +4,7 @@
 import type {
   AgentCard,
   Architect,
+  Background,
   Cache,
   Bucket,
   Check,
@@ -105,6 +106,36 @@ export const tallyTools = (tally: string, call: string): string => {
   return [...counts].map(([k, n]) => `${k} ×${n}`).join(' · ')
 }
 
+export const normalizeBackground = (stored: unknown): Background[] =>
+  listOf<Record<string, unknown>>(stored)
+    .filter(b => typeof b.id === 'string')
+    .map(b => ({
+      id: String(b.id),
+      kind: b.kind === 'monitor' ? ('monitor' as const) : ('shell' as const),
+      label: String(b.label ?? ''),
+      startAt: typeof b.startAt === 'number' ? b.startAt : 0,
+      deadline: typeof b.deadline === 'number' ? b.deadline : null,
+      events: typeof b.events === 'number' ? b.events : 0,
+    }))
+
+/** A background task that ends with no notice we saw (a monitor past its deadline) leaves after this. */
+export const BACKGROUND_GRACE_MS = 60_000
+export const isBackgroundLive = (b: Background, now: number) => b.deadline === null || now < b.deadline + BACKGROUND_GRACE_MS
+
+/**
+ * The task notifications in a text: each one's task id and, when it says the task ended, its status.
+ * A monitor's stream event comes in a notification too; one with a status that is not an end is an event.
+ */
+export const taskNotices = (text: string): { id: string; end: string | null; key: string }[] =>
+  [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)].flatMap(n => {
+    const body = n[1] ?? ''
+    const id = /<task-id>([^<]+)<\/task-id>/.exec(body)?.[1]?.trim()
+    if (!id) return []
+    const status = /<status>([^<]+)<\/status>/.exec(body)?.[1]?.trim() ?? ''
+    const isEnd = /^(completed|success|failed|failure|killed|stopped|timeout|timed_out|error)$/.test(status)
+    return [{ id, end: isEnd ? status : null, key: body }]
+  })
+
 export const normalizeLog = (stored: unknown): LogLine[] =>
   listOf<Record<string, unknown>>(stored).map(l => ({
     at: typeof l.at === 'number' ? l.at : 0,
@@ -116,8 +147,8 @@ export const normalizeLog = (stored: unknown): LogLine[] =>
 
 // ---------------------------------------------------------------- config
 
-export type Panel = 'main' | 'architect' | 'gate' | 'agents' | 'loops' | 'receipt' | 'cache' | 'log'
-const PANELS: readonly Panel[] = ['main', 'architect', 'gate', 'agents', 'loops', 'receipt', 'cache', 'log']
+export type Panel = 'main' | 'architect' | 'gate' | 'agents' | 'loops' | 'background' | 'receipt' | 'cache' | 'log'
+const PANELS: readonly Panel[] = ['main', 'architect', 'gate', 'agents', 'loops', 'background', 'receipt', 'cache', 'log']
 
 export type Config = {
   architect: RegExp
@@ -379,11 +410,11 @@ export const fmtResetIn = (resetsAt: number | null | undefined, now: number) => 
   return h > 0 ? `${h}h${String(m % 60).padStart(2, '0')}m` : `${m}m`
 }
 
-/** A rate-limit window's short name: `five_hour` → `5h`, `seven_day_opus` → `7d opus`. */
+/** A rate-limit window's short name: `five_hour` → `5h`, `seven_day_opus` → `wk. opus`. */
 export const limitLabel = (kind: string) =>
   kind
     .replace(/five[_ -]?hours?/i, '5h')
-    .replace(/seven[_ -]?days?/i, '7d')
+    .replace(/seven[_ -]?days?/i, 'wk.')
     .replace(/[_-]+/g, ' ')
     .trim()
 
@@ -707,8 +738,17 @@ export const titleLines = (title: string, first: number, rest: number): [string,
 export const promptLine = (text: string): { who: string; text: string } => {
   const tag = /^\s*<([a-z][\w-]*)/i.exec(text)?.[1]
   if (!tag) return { who: 'you', text: shorten(text, 70) }
+  const inner = (name: string) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text)?.[1]?.trim()
+  // A slash command you typed (`/retro`, `/reload-plugins`) arrives wrapped in tags: name it, it is yours.
+  const command = inner('command-name')
+  if (command) {
+    const args = inner('command-args')
+    return { who: 'you', text: shorten(`${command.startsWith('/') ? command : `/${command}`}${args ? ` ${args}` : ''}`, 70) }
+  }
+  // Anything else the engine injects says what it is in its summary, when it has one.
   const from = /\bfrom="([^"]+)"/.exec(text)?.[1]
-  return { who: 'engine', text: shorten(`${tag.replace(/[-_]/g, ' ')}${from ? ` from ${from.slice(0, 8)}` : ''}`, 70) }
+  const summary = inner('summary')?.split('\n')[0]
+  return { who: 'engine', text: shorten(`${tag.replace(/[-_]/g, ' ')}${from ? ` from ${from.slice(0, 8)}` : ''}${summary ? `: ${summary}` : ''}`, 70) }
 }
 
 /**

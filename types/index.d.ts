@@ -112,6 +112,18 @@ export type LogLine = {
   kind: 'info' | 'error' | 'consult' | 'done' | 'tool'
 }
 
+/** A shell command or monitor running in the background, from its start to its notification. */
+export type Background = {
+  id: string
+  kind: 'shell' | 'monitor'
+  label: string
+  startAt: number
+  /** A monitor's deadline; null for a shell or a persistent monitor. */
+  deadline: number | null
+  /** A monitor's events so far. */
+  events: number
+}
+
 export type Turn = {
   edits: number
   errorStreak: number
@@ -147,6 +159,7 @@ declare module 'claude-code' {
       gate: Gate
       agents: AgentCard[]
       loops: Loop[]
+      background: Background[]
       log: LogLine[]
       turn: Turn
       receipt: Receipt | null
