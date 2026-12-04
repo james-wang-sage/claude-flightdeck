@@ -709,8 +709,10 @@ export const register: Register = (on, options) => {
 
   // Claude Code's status line is this dashboard in small: hidden while the pane is drawn, back once the
   // pane is closed or waits unplaced. Opening and closing redraw it at once; the 1.5 s beat covers the rest.
-  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
-    const panes = await $.ui.panes().catch(() => [])
+  // StatusLine and $.ui.panes are newer than the oldest engine this runs on, in their types too: there the
+  // hook never fires, and these casts keep the module type-checking against them.
+  on('ui.render', { component: 'StatusLine' } as never, async ($, e, next) => {
+    const panes = await ($.ui as unknown as { panes: () => Promise<readonly { id: string; isPlaced: boolean }[]> }).panes().catch(() => [])
     if (!panes.some(p => p.id === PANE && p.isPlaced)) return next(e)
     const { Box } = $.ui.resolve(e)
     return <Box />

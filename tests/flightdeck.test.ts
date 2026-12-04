@@ -1569,6 +1569,13 @@ test("Claude Code's status line hides while the pane is drawn, and comes back on
   on('ui.panes', () => ({ value: panes }))
   const statusLine = { plugin: 'flightdeck', component: 'StatusLine' as const, props: { text: 'ctx 27% · $13.71', isManaged: false, isWorking: false, rows: 1 } }
   const open = { id: 'flightdeck', title: 'Flightdeck', isShown: true, isFocused: false, isPlaced: true }
+  // An engine before the StatusLine site (the oldest CI runs) has nothing to hide: the hook never fires there.
+  const probe = await $.ui.mount({ ...statusLine, surface: 'terminal' } as never).catch((err: unknown) => {
+    if (/is not a component/.test(String(err))) return null
+    throw err
+  })
+  if (!probe) return
+  await probe.unmount()
   for (const [shown, isHidden] of [[[open], true], [[{ ...open, isPlaced: false }], false], [[], false]] as const) {
     panes = [...shown]
     const ui = await $.ui.mount({ ...statusLine, surface: 'terminal' } as never)
