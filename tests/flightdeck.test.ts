@@ -732,7 +732,7 @@ test('a draw that fails says why instead of leaving the pane empty', async ($, o
   }
 })
 
-test('a finished agent that takes another step (resumed by SendMessage) runs again, in the pane and the status line', async ($, on) => {
+test('a finished agent that takes another step (resumed by SendMessage) runs again, in the pane and the status line', { options: { statusLine: true } }, async ($, on) => {
   // engine(on), with a status line that keeps what it was told
   mock.clock(on)
   const status: (string | undefined)[] = []

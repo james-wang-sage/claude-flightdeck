@@ -142,7 +142,7 @@ In `/config`, or under `pluginConfigs[<id>].options` in your user `settings.json
 | `moments` | `true` | show the inferred consult moments |
 | `palette` | `theme` | `pastel` uses fixed colours tuned for dark terminals |
 | `openOnStart` | `true` | ask to open the pane when a session starts |
-| `statusLine` | `true` | context, running agents, consults and denials in the status line |
+| `statusLine` | `false` | context, running agents, consults and denials in the status line |
 
 ## Troubleshooting
 
