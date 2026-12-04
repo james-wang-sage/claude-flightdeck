@@ -808,6 +808,17 @@ export const register: Register = (on, options) => {
     type Piece = { spans: Span[]; lead?: number; fill?: boolean }
     const styleOf = (s: Span) => ({ ...(s.color ? { color: s.color } : {}), ...(s.dim ? { dimColor: true } : {}), ...(s.bold ? { bold: true } : {}) })
     const widthOf = (p: Piece) => p.spans.reduce((n, s) => n + cellWidth(s.text), 0)
+    // Pieces in rows of `room` cells, in order: what a row cannot hold starts the next, so nothing is dropped.
+    // A row's first piece loses its lead. One piece wider than the room keeps a row to itself.
+    const rowsOf = (pieces: (Piece | null)[], room: number, gap = 1): Piece[][] => {
+      const rest = pieces.filter((p): p is Piece => p !== null)
+      const rows: Piece[][] = []
+      while (rest.length > 0) {
+        const n = Math.max(1, piecesThatFit(rest.map((p, i) => ({ width: widthOf(p), lead: i === 0 ? 0 : p.lead })), room, gap))
+        rows.push(rest.splice(0, n).map((p, i) => (i === 0 ? { ...p, lead: 0 } : p)))
+      }
+      return rows
+    }
     const line = (pieces: (Piece | null)[], room: number, gap = 1, justify?: 'center') => {
       const all = pieces.filter((p): p is Piece => p !== null)
       const shown = all.some(p => p.fill) ? all : all.slice(0, piecesThatFit(all.map(p => ({ width: widthOf(p), lead: p.lead })), room, gap))
@@ -1225,46 +1236,46 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // ---- cache: the prompt cache in one line, most telling first (a narrow pane drops from the end), and a
-    // second line only after a miss, for why
-    const cachePanel = (w: number) => {
-      const lastHit = ca.last ? hitPct(ca.last) : null
-      const totalHit = hitPct(ca.total)
-      return (
-        <Box flexDirection="column" borderStyle="round" borderColor={C.main} borderDimColor paddingX={1} width={w}>
-          {line(
-            [
-              {
-                spans: [
-                  { text: ca.isKnown ? (isCacheWarm ? '● ' : '○ ') : '– ', color: !ca.isKnown ? C.faint : isCacheWarm ? C.gate : C.warn },
-                  { text: 'cache ', dim: true },
-                  ca.isKnown
-                    ? { text: isCacheWarm ? fmtTimer(cacheLeft) : 'cold', color: isCacheWarm ? C.gate : C.warn }
-                    : { text: '?', dim: true },
-                ],
-              },
-              ca.ttl ? { spans: [{ text: ca.ttl, dim: true }] } : null,
-              lastHit !== null
-                ? { lead: 1, spans: [{ text: 'hit ', dim: true }, { text: `${lastHit}%`, color: C.text }, ...(totalHit !== null ? [{ text: ` Σ${totalHit}%`, dim: true }] : [])] }
-                : null,
-              ca.recacheTokens !== null ? { lead: 1, spans: [{ text: `↻${kTokens(ca.recacheTokens)}`, dim: true }] } : null,
-              ca.last ? { lead: 1, spans: [{ text: `r${kTokens(ca.last.read)} w${kTokens(ca.last.write)}`, dim: true }] } : null,
-              ca.total.read + ca.total.write > 0
-                ? { lead: 1, spans: [{ text: `Σr${kTokens(ca.total.read)} w${kTokens(ca.total.write)}`, dim: true }] }
-                : null,
-            ],
-            w - 4,
-          )}
-          {hasCacheNote ? (
-            <Text color={C.warn} wrap="truncate">{`miss: ${ca.missCauses.map(fmtMissCause).join(', ')}`}</Text>
-          ) : null}
-        </Box>
-      )
-    }
+    // ---- cache: the prompt cache, most telling first, wrapped onto more rows where the pane is narrow
+    // (nothing is dropped); then why it last missed, once it has
+    const lastCacheHit = ca.last ? hitPct(ca.last) : null
+    const totalCacheHit = hitPct(ca.total)
+    const cacheRows = rowsOf(
+      [
+        {
+          spans: [
+            { text: ca.isKnown ? (isCacheWarm ? '● ' : '○ ') : '– ', color: !ca.isKnown ? C.faint : isCacheWarm ? C.gate : C.warn },
+            { text: 'cache ', dim: true },
+            ca.isKnown ? { text: isCacheWarm ? fmtTimer(cacheLeft) : 'cold', color: isCacheWarm ? C.gate : C.warn } : { text: '?', dim: true },
+          ],
+        },
+        ca.ttl ? { spans: [{ text: ca.ttl, dim: true }] } : null,
+        lastCacheHit !== null
+          ? { lead: 1, spans: [{ text: 'hit ', dim: true }, { text: `${lastCacheHit}%`, color: C.text }, ...(totalCacheHit !== null ? [{ text: ` Σ${totalCacheHit}%`, dim: true }] : [])] }
+          : null,
+        ca.recacheTokens !== null ? { lead: 1, spans: [{ text: `↻${kTokens(ca.recacheTokens)}`, dim: true }] } : null,
+        ca.last ? { lead: 1, spans: [{ text: `r${kTokens(ca.last.read)} w${kTokens(ca.last.write)}`, dim: true }] } : null,
+        ca.total.read + ca.total.write > 0 ? { lead: 1, spans: [{ text: `Σr${kTokens(ca.total.read)} w${kTokens(ca.total.write)}`, dim: true }] } : null,
+      ],
+      W - 4,
+    )
+    const cacheMiss = hasCacheNote ? `miss: ${ca.missCauses.map(fmtMissCause).join(', ')}` : ''
+    // The panel spans W in both layouts; its rows feed the log's budget below.
+    const cacheHeight = 2 + cacheRows.length + (cacheMiss ? Math.ceil(cellWidth(cacheMiss) / (W - 4)) : 0)
+    const cachePanel = (w: number) => (
+      <Box flexDirection="column" borderStyle="round" borderColor={C.main} borderDimColor paddingX={1} width={w}>
+        {cacheRows.map(r => line(r, w - 4))}
+        {cacheMiss ? (
+          <Text color={C.warn} wrap="wrap">
+            {cacheMiss}
+          </Text>
+        ) : null}
+      </Box>
+    )
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('cache') ? 3 + (hasCacheNote ? 1 : 0) : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever

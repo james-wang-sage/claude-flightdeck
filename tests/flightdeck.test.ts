@@ -1514,7 +1514,7 @@ test('the prompt cache keeps each reading as reported and sums each response int
   expect(fmtMissCause('ttl_expired_5m')).toBe('ttl expired 5m')
 })
 
-test('the cache panel sits above the log: warm with its countdown, cold once it lapses, and why it last missed', async ($, on) => {
+test('the cache panel sits above the log: warm with its countdown, cold once it lapses, why it last missed, wrapped not cut', async ($, on) => {
   const clock = engine(on)
   on('session.measure', (_$, e) => ({ changed: e.changed }))
   const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 152_000, cache_creation_input_tokens: 1_200, model: 'claude-opus-5-5' }
@@ -1538,7 +1538,8 @@ test('the cache panel sits above the log: warm with its countdown, cold once it 
   for (const cols of [24, 40, 66, 120]) {
     const ui = await $.ui.mount({ ...pane(cols), surface: 'terminal' })
     expect(await ui.find({ text: /^59:00$/ })).toBeDefined() // the countdown, even at 24 columns
-    if (cols >= 40) expect(await ui.find({ text: /^99%$/ })).toBeDefined()
+    // A narrow pane wraps the line onto more rows: every figure is there at every width.
+    for (const re of [/^1h$/, /^99%$/, /^ Σ99%$/, /^↻152k$/, /^r152k w1k$/, /^Σr152k w1k$/]) expect(await ui.find({ text: re })).toBeDefined()
     expect(await ui.find({ text: /^miss: tools, ttl expired 5m$/ })).toBeDefined()
     await ui.unmount()
   }
