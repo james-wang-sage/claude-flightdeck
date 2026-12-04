@@ -663,7 +663,7 @@ export const register: Register = (on, options) => {
       await update($, gate, g => recordCheck(normalizeGate(g), check))
       // The status line updates when the call settles; only a refusal ends here.
       if (verdict.decision === 'deny') {
-        await say($, 'gate', `denied by rule · ${check.detail}`, 'error')
+        await say($, 'gate', `✗ denied by rule · ${check.detail}`)
         await refreshStatus($, cfg)
       }
     }
@@ -710,7 +710,8 @@ export const register: Register = (on, options) => {
     }
     // Every call is logged: refusals and errors in the warning colour, edits plain, the rest dim and folded
     // into one counted line per run of them, so they never push the prompts out.
-    if (ran.deny !== undefined) await say($, await whoIs($, e.agentId), `${text}  denied`, 'error', e.agentId ?? null)
+    // A refusal is nothing to act on: marked ✗, in the line's own colour.
+    if (ran.deny !== undefined) await say($, await whoIs($, e.agentId), `✗ ${text}`, 'info', e.agentId ?? null)
     else if (hasFailed) await say($, await whoIs($, e.agentId), `${text}  ✗`, 'error', e.agentId ?? null)
     else await say($, await whoIs($, e.agentId), text, isEdit ? 'info' : 'tool', e.agentId ?? null)
     if (isSettled || !didRun) await refreshStatus($, cfg)
@@ -1566,6 +1567,8 @@ export const register: Register = (on, options) => {
     const thumbFrom = Math.floor((back / allShown.length) * nLog)
     const thumbTo = Math.max(thumbFrom + 1, Math.ceil(((back + nLog) / allShown.length) * nLog))
     const barOf = (fromBottom: number) => (fromBottom >= thumbFrom && fromBottom < thumbTo ? '┃' : '│')
+    // Under mono a line is one grey (its time, its author, its text), but yours, and an error's red.
+    const isMono = cfg.palette === 'mono'
     const colorOf = (l: LogLine) =>
       l.kind === 'error' ? LC.warn : l.kind === 'consult' ? LC.arch : l.who === 'main' ? LC.main : l.who === 'gate' ? LC.gate : l.who === 'you' ? YOU : LC.agent
     // Below 40 columns a line keeps its minute, not its second, and a shorter name.
@@ -1583,14 +1586,14 @@ export const register: Register = (on, options) => {
         {shownLines.map((l, i) => (
           <Box flexShrink={0}>
             <Box width={w < 40 ? 6 : 9} flexShrink={0}>
-              <Text color={C.faint}>{w < 40 ? fmtClock(l.at).slice(0, 5) : fmtClock(l.at)}</Text>
+              <Text color={isMono ? LOG_MONO.text : C.faint}>{w < 40 ? fmtClock(l.at).slice(0, 5) : fmtClock(l.at)}</Text>
             </Box>
             <Box width={whoWidth} flexShrink={0}>
-              <Text color={colorOf(l)} bold wrap="truncate">
+              <Text color={isMono && l.who !== 'you' && l.kind !== 'error' ? LOG_MONO.text : colorOf(l)} bold={!isMono || l.who === 'you'} wrap="truncate">
                 {l.who}
               </Text>
             </Box>
-            <Text color={l.kind === 'error' ? LC.warn : l.kind === 'tool' ? LC.dim : l.who === 'you' ? YOU : LC.text} wrap="truncate">
+            <Text color={l.kind === 'error' ? LC.warn : l.who === 'you' ? YOU : l.kind === 'tool' && !isMono ? LC.dim : LC.text} wrap="truncate">
               {l.text}
             </Text>
             {hasBar ? <Box flexGrow={1} /> : null}

@@ -1750,3 +1750,16 @@ test('a background task logs its end once when TaskStop and its notice both arri
   await ui.unmount()
 })
 
+test('under mono a log line is one grey but yours; a refusal is marked ✗ in it', async ($, on) => {
+  engine(on)
+  on('tool.call', () => ({ deny: 'no' }))
+  await $.turn.start({ text: 'hello there', turnId: 'G1' })
+  await $.tool.call({ tool: 'Bash', command: 'rm -rf build' } as never)
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  const denied = await ui.find({ type: 'Text', text: /^✗ Bash → rm -rf build$/ })
+  const mainWho = await ui.find({ type: 'Text', text: /^main$/ })
+  expect([denied?.props.color, mainWho?.props.color, mainWho?.props.bold]).toEqual(['#7c7c7c', '#7c7c7c', false])
+  expect((await ui.find({ type: 'Text', text: /^hello there$/ }))?.props.color).toBe('#f2f2f2')
+  await ui.unmount()
+})
+
