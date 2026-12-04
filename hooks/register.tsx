@@ -1326,18 +1326,38 @@ export const register: Register = (on, options) => {
                   <Text bold wrap="truncate">
                     {titleLines(cardTitle(c), cardW - 7, cardW - 4)[1]}
                   </Text>
-                  <Text color={C.dim} wrap="truncate">
-                    {sameModel ? c.type : `${c.type} · ${prettyModel(c.model)}`}
-                  </Text>
-                  <Text dimColor wrap="truncate">
-                    {c.steps > 0 ? `ctx ${kTokens(c.ctx)} · out ${kTokens(c.out)} · ${c.steps} st` : 'starting…'}
-                  </Text>
-                  <Box columnGap={1}>
-                    <Text color={c.lastStop === 'max_tokens' ? C.warn : statusColor(c)}>
-                      {cardW >= 26 ? `${glyph(c)} ${c.lastStop === 'max_tokens' ? 'max_tokens' : c.status}` : glyph(c)}
-                    </Text>
-                    <Box flexShrink={0}>{clock(`card-clock-${c.id}`, c.spawnedAt, c.endedAt, C.dim)}</Box>
-                  </Box>
+                  {(() => {
+                    // Who, what it has used, and how it stands share one line where the card is wide enough.
+                    const room = cardW - 4
+                    const status = cardW >= 26 ? `${glyph(c)} ${c.lastStop === 'max_tokens' ? 'max_tokens' : c.status}` : glyph(c)
+                    const tail: Piece = { lead: 1, spans: [{ text: `${status} ${fmtTimer((c.endedAt ?? now) - c.spawnedAt)}` }] }
+                    const rows = rowsOf(
+                      [
+                        { spans: [{ text: sameModel ? c.type : `${c.type} · ${prettyModel(c.model)}`, color: C.dim }] },
+                        { lead: 1, spans: [{ text: c.steps > 0 ? `ctx ${kTokens(c.ctx)} · out ${kTokens(c.out)} · ${c.steps} st` : 'starting…', dim: true }] },
+                        tail,
+                      ],
+                      room,
+                      2,
+                    )
+                    return rows.map(r => {
+                      const rest = r.filter(x => x !== tail)
+                      if (rest.length === r.length) return line(r, room, 2)
+                      return (
+                        <Box columnGap={2}>
+                          {rest.map(x => (
+                            <Text {...styleOf(x.spans[0] ?? { text: '' })} wrap="truncate">
+                              {x.spans[0]?.text ?? ''}
+                            </Text>
+                          ))}
+                          <Box flexShrink={0} columnGap={1}>
+                            <Text color={c.lastStop === 'max_tokens' ? C.warn : statusColor(c)}>{status}</Text>
+                            {clock(`card-clock-${c.id}`, c.spawnedAt, c.endedAt, C.dim)}
+                          </Box>
+                        </Box>
+                      )
+                    })
+                  })()}
                 </Box>
               )
             })}
