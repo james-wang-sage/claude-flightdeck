@@ -1387,11 +1387,8 @@ export const register: Register = (on, options) => {
     const backgroundPanel = (w: number) => {
       if (bgAll.length === 0) return null
       return (
-        <Box flexDirection="column" width={w}>
-          <Box columnGap={1}>
-            <Text bold>background</Text>
-            <Text dimColor>{`${bgAll.length} running`}</Text>
-          </Box>
+        <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} width={w}>
+          <Text dimColor wrap="truncate">{`background · ${bgAll.length} running`}</Text>
           {bgAll.slice(-5).map(b =>
             line(
               [
@@ -1408,7 +1405,7 @@ export const register: Register = (on, options) => {
                   ],
                 },
               ],
-              w,
+              w - 4,
             ),
           )}
         </Box>
@@ -1489,7 +1486,7 @@ export const register: Register = (on, options) => {
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('background') ? 1 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever

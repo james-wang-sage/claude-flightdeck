@@ -1657,7 +1657,7 @@ test('background shells and monitors show in their panel until their notice ends
   await $.tool.call({ tool: 'Monitor', description: 'Watch CI', command: 'gh run watch', timeout_ms: 300_000 } as never)
   await clock.advance(5000)
   const during = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await during.find({ type: 'Text', text: /^background$/ })).toBeDefined()
+  expect(await during.find({ type: 'Text', text: /^background · 2 running$/ })).toBeDefined()
   expect(await during.find({ type: 'Text', text: /^Run the tests$/ })).toBeDefined()
   expect(await during.find({ type: 'Text', text: /^Watch CI$/ })).toBeDefined()
   expect(await during.find({ type: 'Text', text: /4m5\ds left/ })).toBeDefined()
@@ -1684,7 +1684,7 @@ test('background shells and monitors show in their panel until their notice ends
 
   await $.tool.call({ tool: 'TaskStop', task_id: 'm1' } as never)
   const done = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await done.find({ type: 'Text', text: /^background$/ })).toBeUndefined()
+  expect(await done.find({ type: 'Text', text: /^background · /})).toBeUndefined()
   expect(await done.find({ type: 'Text', text: /^Watch CI · stopped · 5s · 1 events$/ })).toBeDefined()
   await done.unmount()
 })
