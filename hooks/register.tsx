@@ -397,6 +397,8 @@ export const register: Register = (on, options) => {
   const YOU = cfg.palette === 'mono' ? YOU_MONO : C.text
   // Warnings keep their colours under mono too: they light only when something nears its limit.
   const A = cfg.palette === 'mono' ? PALETTES.theme : C
+  // Working is the one state in colour under mono: green, the theme's success.
+  const WORKING = cfg.palette === 'mono' ? A.gate : C.main
   // tool.check carries no loop id; the tool.call around it does, keyed by the call's id.
   const callLoop = new Map<string, string | null>()
 
@@ -1066,7 +1068,7 @@ export const register: Register = (on, options) => {
         <Box justifyContent="space-between">
           {line(titleRows[0] ?? [], w - 4 - cellWidth(mainState) - 1)}
           <Box flexShrink={0}>
-            <Text color={m.isRunning ? C.main : C.dim}>{mainState}</Text>
+            <Text color={m.isRunning ? WORKING : C.dim}>{mainState}</Text>
           </Box>
         </Box>
         {titleRows.slice(1).map(r => line(r, w - 4))}
@@ -1237,7 +1239,7 @@ export const register: Register = (on, options) => {
                   plain
                   hotkey={b[0]}
                   label={`${b} ${n}${open === b ? ' ▾' : ''}`}
-                  dimColor={n === 0}
+                  dimColor={n === 0 || cfg.palette === 'mono'}
                   onPress={() => update($, view, x => ({ ...normalize(DEFAULT_VIEW, x), gateOpen: normalize(DEFAULT_VIEW, x).gateOpen === b ? null : b }))}
                 />
               )
@@ -1697,7 +1699,7 @@ export const register: Register = (on, options) => {
               {
                 spans: [
                   { text: modelName, color: C.main, bold: true },
-                  { text: m.isRunning ? ' ● working' : ` ○ idle${bgNote}`, color: m.isRunning ? C.main : C.dim },
+                  { text: m.isRunning ? ' ● working' : ` ○ idle${bgNote}`, color: m.isRunning ? WORKING : C.dim },
                 ],
               },
               mg
