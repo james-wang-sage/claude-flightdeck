@@ -1795,3 +1795,16 @@ test('under mono the running turn clock is near-white', async ($, on) => {
   await ui.unmount()
 })
 
+test('a rate-limit window warns like the context: the warning colour from 80%, the error colour from 90%', async ($, on) => {
+  engine(on)
+  on('session.measure', (_$, e) => ({ changed: e.changed }))
+  const colorAt = async (pct: number) => {
+    await $.session.measure({ context: { window: 200_000 }, rateLimits: [{ kind: 'seven_day', percentUsed: pct }], changed: ['rateLimits'] })
+    const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+    const c = (await ui.find({ type: 'Text', text: new RegExp(`^${pct}%`) }))?.props.color
+    await ui.unmount()
+    return c
+  }
+  expect([await colorAt(79), await colorAt(80), await colorAt(90)]).toEqual(['inactive', 'warning', 'error'])
+})
+

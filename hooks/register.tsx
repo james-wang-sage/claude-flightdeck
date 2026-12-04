@@ -1118,6 +1118,8 @@ export const register: Register = (on, options) => {
                 // the cost (a flat plan makes it the least of these) follows the windows.
                 ...u.limits.slice(0, 2).flatMap((l, i): Piece[] => {
                   const lg = gauge(l.pct, 10)
+                  // Warned like the context: the warning colour from 80%, the error colour from 90%.
+                  const limitColor = l.pct >= 90 ? A.warn : l.pct >= 80 ? A.amber : null
                   // The time to each reset where the line has room for it: both windows fit from 56 columns.
                   const resetIn = w >= 56 ? fmtResetIn(l.resetsAt, now) : ''
                   // Two pieces, so a narrow pane wraps the figures under the gauge rather than losing either.
@@ -1126,11 +1128,11 @@ export const register: Register = (on, options) => {
                       lead: i > 0 ? 1 : 0,
                       spans: [
                         { text: `${limitLabel(l.kind).padEnd(3)} `, dim: true },
-                        { text: lg.on, color: l.pct >= 80 ? A.warn : C.main },
+                        { text: lg.on, color: limitColor ?? C.main },
                         { text: lg.off, color: C.faint },
                       ],
                     },
-                    { spans: [{ text: `${Math.round(l.pct)}%${resetIn ? ` ↻${resetIn}` : ''}`, dim: true }] },
+                    { spans: [{ text: `${Math.round(l.pct)}%${resetIn ? ` ↻${resetIn}` : ''}`, ...(limitColor ? { color: limitColor } : { dim: true }) }] },
                   ]
                 }),
                 u.costUsd !== null ? { lead: u.limits.length > 0 ? 2 : 0, spans: [{ text: fmtUsd(u.costUsd), color: C.text }] } : null,
