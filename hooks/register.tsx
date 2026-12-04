@@ -172,6 +172,9 @@ async function migrate($: EngineInterface) {
 
 // The log keeps LOG_KEEP lines; the pane shows the newest, or `logBack` lines further back once the
 // person scrolls it (the pane itself fits its seat, so a scroll over it moves the log instead).
+/** Rows a docked terminal pane shows past `scroll.bodyRows`, measured by eye on 2.1.337 (one blank row). */
+const DOCK_SPARE_ROWS = 1
+
 const LOG_KEEP = 200
 let logBack = 0
 let isLogScrollable = false
@@ -1751,7 +1754,8 @@ export const register: Register = (on, options) => {
     )
 
     return (
-      <Box flexDirection="column" width={W} {...(fillRows ? { minHeight: fillRows } : {})}>
+      // A dock showed one blank row under the tree at bodyRows: its body holds one more than bodyRows says.
+      <Box flexDirection="column" width={W} {...(fillRows ? { minHeight: fillRows + (e.props.placement === 'dock' ? DOCK_SPARE_ROWS : 0) } : {})}>
         {/* Below 40 columns the frame's own title names the pane, so the header starts at the model. */}
         {line(
           [
