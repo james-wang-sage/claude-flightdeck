@@ -72,6 +72,7 @@ import {
   parseConfig,
   prettyModel,
   tallyTools,
+  YOU_MONO,
   ctxLevel,
   normalizeBackground,
   isBackgroundLive,
@@ -365,6 +366,7 @@ export const register: Register = (on, options) => {
   const C = PALETTES[cfg.palette]
   // Under mono the session log is monochrome too, but for its errors: the one colour left in the pane.
   const LC = cfg.palette === 'mono' ? { ...PALETTES.mono, warn: PALETTES.theme.warn } : C
+  const YOU = cfg.palette === 'mono' ? YOU_MONO : C.text
   // Warnings keep their colours under mono too: they light only when something nears its limit.
   const A = cfg.palette === 'mono' ? PALETTES.theme : C
   // tool.check carries no loop id; the tool.call around it does, keyed by the call's id.
@@ -951,7 +953,7 @@ export const register: Register = (on, options) => {
     // still, the row is cut at its box rather than running past it.
     const markRow = (marks: RenderChildren, lead = 0) => (
       <Box overflow="hidden" {...(lead ? { marginLeft: lead } : {})}>
-        <Text wrap="truncate-start">{marks}</Text>
+        <Text color={C.text} wrap="truncate-start">{marks}</Text>
       </Box>
     )
     // A terminal's border row stands apart from the text above it; a graphical surface draws the
@@ -965,7 +967,7 @@ export const register: Register = (on, options) => {
     // left out from the end; or a piece marked `fill` (one span) truncates to what the others leave.
     type Span = { text: string; color?: string; dim?: boolean; bold?: boolean }
     type Piece = { spans: Span[]; lead?: number; fill?: boolean }
-    const styleOf = (s: Span) => ({ ...(s.color ? { color: s.color } : {}), ...(s.dim ? { dimColor: true } : {}), ...(s.bold ? { bold: true } : {}) })
+    const styleOf = (s: Span) => ({ color: s.color ?? C.text, ...(s.dim ? { dimColor: true } : {}), ...(s.bold ? { bold: true } : {}) })
     const widthOf = (p: Piece) => p.spans.reduce((n, s) => n + cellWidth(s.text), 0)
     // Pieces in rows of `room` cells, in order: what a row cannot hold starts the next, so nothing is dropped.
     // A row's first piece loses its lead. One piece wider than the room keeps a row to itself and is truncated
@@ -1248,7 +1250,7 @@ export const register: Register = (on, options) => {
       const isNarrow = w < 40
       const header = (
         <Box justifyContent="space-between" width={w}>
-          <Text bold wrap="truncate">
+          <Text bold color={C.text} wrap="truncate">
             {isNarrow ? `agents · ${running.length}/${cards.length}` : `agents · ${running.length} running · ${cards.length} total`}
           </Text>
           {cards.length > 0 ? (
@@ -1323,7 +1325,7 @@ export const register: Register = (on, options) => {
                   paddingX={1}
                 >
                   <Button key={`card-${c.id}`} plain hotkey={String(i + 1)} label={titleLines(cardTitle(c), cardW - 7, cardW - 4)[0]} onPress={expandOnPress(c.id)} />
-                  <Text bold wrap="truncate">
+                  <Text bold color={C.text} wrap="truncate">
                     {titleLines(cardTitle(c), cardW - 7, cardW - 4)[1]}
                   </Text>
                   {(() => {
@@ -1371,7 +1373,7 @@ export const register: Register = (on, options) => {
     const expandedPanel = (w: number) =>
       expandedCard ? (
         <Box flexDirection="column" borderStyle="single" borderColor={C.agent} paddingX={1} width={w}>
-          <Text bold wrap="wrap">
+          <Text bold color={C.text} wrap="wrap">
             {expandedCard.description || expandedCard.type}
           </Text>
           <Text dimColor wrap="truncate">{`${expandedCard.type} · ${prettyModel(expandedCard.model)} · ${expandedCard.status} · ${expandedCard.steps} steps`}</Text>
@@ -1397,7 +1399,7 @@ export const register: Register = (on, options) => {
       const isNarrow = w < 40
       return (
         <Box width={w} columnGap={1}>
-          <Text bold>{isNarrow ? 'loops' : 'other loops'}</Text>
+          <Text bold color={C.text}>{isNarrow ? 'loops' : 'other loops'}</Text>
           <Text dimColor>{isNarrow ? `${lp.length} · ${active} active` : `${lp.length} seen · ${active} active`}</Text>
           {markRow(
             dots.map(l => (
@@ -1533,7 +1535,7 @@ export const register: Register = (on, options) => {
     const thumbTo = Math.max(thumbFrom + 1, Math.ceil(((back + nLog) / allShown.length) * nLog))
     const barOf = (fromBottom: number) => (fromBottom >= thumbFrom && fromBottom < thumbTo ? '┃' : '│')
     const colorOf = (l: LogLine) =>
-      l.kind === 'error' ? LC.warn : l.kind === 'consult' ? LC.arch : l.who === 'main' ? LC.main : l.who === 'gate' ? LC.gate : l.who === 'you' ? LC.text : LC.agent
+      l.kind === 'error' ? LC.warn : l.kind === 'consult' ? LC.arch : l.who === 'main' ? LC.main : l.who === 'gate' ? LC.gate : l.who === 'you' ? YOU : LC.agent
     // Below 40 columns a line keeps its minute, not its second, and a shorter name.
     const logPanel = (w: number) => (
       <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} width={w} {...(fillRows ? { flexGrow: 1 } : {})}>
@@ -1556,7 +1558,7 @@ export const register: Register = (on, options) => {
                 {l.who}
               </Text>
             </Box>
-            <Text color={l.kind === 'error' ? LC.warn : l.kind === 'tool' ? LC.dim : LC.text} wrap="truncate">
+            <Text color={l.kind === 'error' ? LC.warn : l.kind === 'tool' ? LC.dim : l.who === 'you' ? YOU : LC.text} wrap="truncate">
               {l.text}
             </Text>
             {hasBar ? <Box flexGrow={1} /> : null}
@@ -1700,7 +1702,7 @@ export const register: Register = (on, options) => {
             <Box columnGap={1}>
               <Text color={statusColor(c)}>{glyph(c)}</Text>
               <Box width={Math.max(6, W - 30)} flexShrink={0}>
-                <Text wrap="truncate">{cardTitle(c)}</Text>
+                <Text color={C.text} wrap="truncate">{cardTitle(c)}</Text>
               </Box>
               {c.steps > 0 ? <Text dimColor>{`ctx ${kTokens(c.ctx)}`}</Text> : null}
               {clock(`mini-clock-${c.id}`, c.spawnedAt, c.endedAt, C.dim)}
@@ -1788,7 +1790,7 @@ export const register: Register = (on, options) => {
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column" width={Math.max(20, e.props.bodyColumns)}>
-        <Text bold>FLIGHTDECK</Text>
+        <Text bold color={C.text}>FLIGHTDECK</Text>
         <Text color={C.warn} wrap="wrap">{`draw failed (${next.error.kind}): ${next.error.message ?? 'no message'}`}</Text>
       </Box>
     )

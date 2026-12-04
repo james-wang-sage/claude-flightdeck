@@ -210,9 +210,12 @@ export type Colors = Record<'main' | 'agent' | 'gate' | 'cleared' | 'arch' | 'am
 
 /**
  * `theme` names the person's own theme colours (they follow light, dark and colour-blind themes);
- * `pastel` is fixed hex tuned for dark terminals; `mono` draws everything in the theme's text colour,
- * with its greys for what is secondary: the session log's errors are the one colour it keeps.
+ * `pastel` is fixed hex tuned for dark terminals; `mono` draws everything in the theme's grey,
+ * your own lines in the session log near-white (`YOU_MONO`), its errors in the theme's error colour.
  */
+/** Your lines in the session log under mono: near-white, a step below the theme's pure white text. */
+export const YOU_MONO = '#d0d0d0'
+
 export const PALETTES: Record<Palette, Colors> = {
   theme: {
     main: 'claude',
@@ -227,16 +230,16 @@ export const PALETTES: Record<Palette, Colors> = {
     text: 'text',
   },
   mono: {
-    main: 'text',
-    agent: 'text',
-    gate: 'text',
-    cleared: 'text',
-    arch: 'text',
-    amber: 'text',
-    warn: 'text',
+    main: 'inactive',
+    agent: 'inactive',
+    gate: 'inactive',
+    cleared: 'inactive',
+    arch: 'inactive',
+    amber: 'inactive',
+    warn: 'inactive',
     dim: 'inactive',
     faint: 'subtle',
-    text: 'text',
+    text: 'inactive',
   },
   pastel: {
     main: '#7dd3fc',

@@ -1591,7 +1591,7 @@ test("Claude Code's status line hides while the pane is drawn, and comes back on
   }
 })
 
-test('every tool call is logged: a run of ordinary ones folds into one dim counted line, edits plain, failures in the warning colour', async ($, on) => {
+test('every tool call is logged: a run of ordinary ones folds into one dim counted line, edits plain, failures in the warning colour', { options: { palette: 'theme' } }, async ($, on) => {
   engine(on)
   on('tool.call', (_$, e) => (String((e as { command?: unknown }).command ?? '').includes('fail') ? { result: {}, text: 'no', isError: true } : { result: {}, text: 'ok' }))
   await $.turn.start({ text: 'go', turnId: 'T9' })
@@ -1690,16 +1690,16 @@ test('background shells and monitors show in their panel until their notice ends
   await done.unmount()
 })
 
-test('mono, the default, draws the pane and the log in the text colour, but for a log error', async ($, on) => {
+test('mono, the default, draws the pane and the log in grey, your lines near-white and a log error in colour', async ($, on) => {
   engine(on)
   on('tool.call', () => ({ result: {}, text: 'no', isError: true }))
   await $.turn.start({ text: 'go', turnId: 'M1' })
   await $.tool.call({ tool: 'Bash', command: 'make' } as never)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /· main$/ }))?.props.color).toBe('text')
+  expect((await ui.find({ type: 'Text', text: /· main$/ }))?.props.color).toBe('inactive')
   expect((await ui.find({ type: 'Text', text: /^Bash → make {2}✗$/ }))?.props.color).toBe('error')
-  expect((await ui.find({ type: 'Text', text: /^go$/ }))?.props.color).toBe('text') // your prompt's line
-  expect((await ui.find({ type: 'Text', text: /^you$/ }))?.props.color).toBe('text')
+  expect((await ui.find({ type: 'Text', text: /^go$/ }))?.props.color).toBe('#d0d0d0') // your prompt's line
+  expect((await ui.find({ type: 'Text', text: /^you$/ }))?.props.color).toBe('#d0d0d0')
   await ui.unmount()
 })
 
