@@ -1239,7 +1239,7 @@ export const register: Register = (on, options) => {
                   plain
                   hotkey={b[0]}
                   label={`${b} ${n}${open === b ? ' ▾' : ''}`}
-                  dimColor={n === 0 || cfg.palette === 'mono'}
+                  dimColor={n === 0}
                   onPress={() => update($, view, x => ({ ...normalize(DEFAULT_VIEW, x), gateOpen: normalize(DEFAULT_VIEW, x).gateOpen === b ? null : b }))}
                 />
               )
