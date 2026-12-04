@@ -94,6 +94,11 @@ const meta = atom({ plugin: 'flightdeck', key: 'meta' } as const, { schemaVersio
 const main = atom({ plugin: 'flightdeck', key: 'main' } as const, DEFAULT_MAIN)
 const usage = atom({ plugin: 'flightdeck', key: 'usage' } as const, DEFAULT_USAGE)
 const cacheState = atom({ plugin: 'flightdeck', key: 'cache' } as const, DEFAULT_CACHE)
+
+/** A usage reading's `promptCache`. Engines up to 2.1.309 have none, in their types too: there the panel
+ *  shows only what each response reports, and this keeps the module type-checking against them. */
+type PromptCacheReading = Parameters<typeof cacheFromReading>[1]
+const promptCacheOf = (u: unknown): PromptCacheReading => (u as { promptCache?: PromptCacheReading } | null)?.promptCache
 const architect = atom({ plugin: 'flightdeck', key: 'architect' } as const, DEFAULT_ARCHITECT)
 const gate = atom({ plugin: 'flightdeck', key: 'gate' } as const, DEFAULT_GATE)
 const agents = atom({ plugin: 'flightdeck', key: 'agents' } as const, [])
@@ -278,7 +283,7 @@ export const register: Register = (on, options) => {
     // A resumed session has a fill to draw already: its compaction window is read now, not at its first
     // measurement. Any other start forgets the last reading (the setting may have changed) for that one to read.
     const resumedWindow = u && u.context.tokens !== undefined && u.context.window > 0 ? u.context.window : 0
-    if (u?.promptCache) await update($, cacheState, x => cacheFromReading(normalize(DEFAULT_CACHE, x), u.promptCache))
+    if (promptCacheOf(u)) await update($, cacheState, x => cacheFromReading(normalize(DEFAULT_CACHE, x), promptCacheOf(u)))
     if (u) {
       await update($, usage, x => ({
         ...normalize(DEFAULT_USAGE, x),
@@ -426,7 +431,7 @@ export const register: Register = (on, options) => {
       const stepUsage = result.usage
       if (stepUsage) {
         const after = await $.session.usage().catch(() => null)
-        await update($, cacheState, x => cacheFromReading(cacheAfterStep(normalize(DEFAULT_CACHE, x), stepUsage), after?.promptCache))
+        await update($, cacheState, x => cacheFromReading(cacheAfterStep(normalize(DEFAULT_CACHE, x), stepUsage), promptCacheOf(after)))
       }
       // Marked here, not at the next request: two compactions can come with one response between them.
       if (result.usage && !hasFill) await update($, usage, x => afterResponse(normalize(DEFAULT_USAGE, x)))
@@ -481,7 +486,7 @@ export const register: Register = (on, options) => {
         limits: e.rateLimits.map(limitOf),
       }
     })
-    if (e.promptCache) await update($, cacheState, x => cacheFromReading(normalize(DEFAULT_CACHE, x), e.promptCache))
+    if (promptCacheOf(e)) await update($, cacheState, x => cacheFromReading(normalize(DEFAULT_CACHE, x), promptCacheOf(e)))
     if (e.changed.includes('context')) await refreshStatus($, cfg)
     const done = await next(e)
     if (isStale) {

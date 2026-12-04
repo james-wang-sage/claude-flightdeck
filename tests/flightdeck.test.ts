@@ -1531,7 +1531,7 @@ test('the cache panel sits above the log: warm with its countdown, cold once it 
     // The mock clock starts at 0: 59 minutes left of an hour's cache.
     promptCache: { isWarm: true, expiresAt: 3_540_000, ttl: '1h', lastMissCauses: ['tools_changed', 'ttl_expired_5m'], recacheTokens: 152_000 },
     changed: ['promptCache'],
-  })
+  } as never) // promptCache is newer than the oldest engine's types
   const s = $.turn.step({ turnId: 'S1', index: 0, model: 'claude-opus-5-5', messageCount: 1 })
   for await (const _ of s) void _
   await s.result
