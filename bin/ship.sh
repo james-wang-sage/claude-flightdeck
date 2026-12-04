@@ -21,8 +21,9 @@ current=$(python3 -I -c 'import json;print(json.load(open(".claude-plugin/plugin
 sed -i.bak "s/\"version\": \"$current\"/\"version\": \"$version\"/" "$manifest" && rm -f "$manifest.bak"
 git add "$manifest"
 
-# The pre-push hook runs the checks when enabled; otherwise run them here, before the commit.
-[ "$(git config core.hooksPath || true)" = .githooks ] || bin/check.sh
+# Checked before the commit, so a failure leaves no commit and no spent version; the pre-push
+# hook then finds this tree checked and skips it.
+bin/check.sh
 git commit -q -F "$msg"
 git push -q origin HEAD:main
 sha=$(git rev-parse HEAD)

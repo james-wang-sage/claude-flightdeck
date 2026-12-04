@@ -7,6 +7,10 @@
 # index (the next commit) by default, or <commit>; unstaged edits never reach it.
 set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+# A tree that passed is recorded, so the pre-push run after ship.sh's own skips the same tree.
+stamp="$(git rev-parse --absolute-git-dir)/flightdeck-checked"
+if [ $# -ge 1 ]; then hash=$(git rev-parse "$1^{tree}"); else hash=$(git write-tree); fi
+if [ "$(cat "$stamp" 2> /dev/null)" = "$hash" ]; then echo "== tree $hash checked already"; exit 0; fi
 tree=$(mktemp -d)
 trap 'rm -rf "$tree"' EXIT
 if [ $# -ge 1 ]; then git archive "$1" | tar -x -C "$tree"; else git checkout-index -a --prefix="$tree/"; fi
@@ -66,4 +70,5 @@ pkill -P "$bg" 2> /dev/null || true # its sleep and script
 rm -rf "$conf"
 [ -f "$types/claude-code/index.d.ts" ] || { echo "check: Claude Code $types_version wrote no types" >&2; exit 1; }
 npx -y -p "typescript@$ts_version" tsc -p .
+echo "$hash" > "$stamp"
 echo "== all checks pass"
