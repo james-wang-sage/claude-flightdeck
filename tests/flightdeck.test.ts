@@ -373,7 +373,7 @@ test('/clear starts the pane fresh', async ($, on) => {
   await ui.unmount()
 })
 
-test('colours come from the theme by default, raw hex only when asked', async ($, on) => {
+test('theme colours come from the theme, raw hex only when asked', { options: { palette: 'theme' } }, async ($, on) => {
   engine(on)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   const title = await ui.find({ type: 'Text', text: /· main$/ })
@@ -830,7 +830,7 @@ const compactHost = (on: On, o: { window: () => number; compact: number | null; 
   return asked
 }
 
-test('the gauge, status and inline summary measure against the full model window; the compaction window is still read once per model window', { options: { statusLine: true } }, async ($, on) => {
+test('the gauge, status and inline summary measure against the full model window; the compaction window is still read once per model window', { options: { palette: 'theme', statusLine: true } }, async ($, on) => {
   mock.clock(on)
   let status: string | undefined
   on('ui.status', (_$, e) => {
@@ -1687,5 +1687,16 @@ test('background shells and monitors show in their panel until their notice ends
   expect(await done.find({ type: 'Text', text: /^background · /})).toBeUndefined()
   expect(await done.find({ type: 'Text', text: /^Watch CI · stopped · 5s · 1 events$/ })).toBeDefined()
   await done.unmount()
+})
+
+test('mono, the default, draws the pane in the text colour and leaves the log its colours', async ($, on) => {
+  engine(on)
+  on('tool.call', () => ({ result: {}, text: 'no', isError: true }))
+  await $.turn.start({ text: 'go', turnId: 'M1' })
+  await $.tool.call({ tool: 'Bash', command: 'make' } as never)
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /· main$/ }))?.props.color).toBe('text')
+  expect((await ui.find({ type: 'Text', text: /^Bash → make {2}✗$/ }))?.props.color).toBe('error')
+  await ui.unmount()
 })
 

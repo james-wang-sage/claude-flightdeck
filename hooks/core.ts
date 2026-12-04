@@ -197,7 +197,7 @@ export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => {
     // The body clamps its drawing at 40 columns, so a narrower dock would only clip it.
     paneColumns: Math.max(40, cols),
     layout: layout === 'compact' || layout === 'wide' || layout === 'mini' ? layout : 'auto',
-    palette: str('palette', 'theme') === 'pastel' ? 'pastel' : 'theme',
+    palette: (['theme', 'pastel', 'mono'] as const).find(x => x === str('palette', 'mono')) ?? 'mono',
     openOnStart: bool('openOnStart', true),
     statusLine: bool('statusLine', false),
   }
@@ -205,12 +205,13 @@ export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => {
 
 // ---------------------------------------------------------------- palette
 
-export type Palette = 'theme' | 'pastel'
+export type Palette = 'theme' | 'pastel' | 'mono'
 export type Colors = Record<'main' | 'agent' | 'gate' | 'cleared' | 'arch' | 'amber' | 'warn' | 'dim' | 'faint' | 'text', string>
 
 /**
  * `theme` names the person's own theme colours (they follow light, dark and colour-blind themes);
- * `pastel` is fixed hex tuned for dark terminals.
+ * `pastel` is fixed hex tuned for dark terminals; `mono` draws everything in the theme's text colour,
+ * with its greys for what is secondary, and leaves colour to the session log's lines.
  */
 export const PALETTES: Record<Palette, Colors> = {
   theme: {
@@ -221,6 +222,18 @@ export const PALETTES: Record<Palette, Colors> = {
     arch: 'merged',
     amber: 'warning',
     warn: 'error',
+    dim: 'inactive',
+    faint: 'subtle',
+    text: 'text',
+  },
+  mono: {
+    main: 'text',
+    agent: 'text',
+    gate: 'text',
+    cleared: 'text',
+    arch: 'text',
+    amber: 'text',
+    warn: 'text',
     dim: 'inactive',
     faint: 'subtle',
     text: 'text',

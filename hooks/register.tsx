@@ -362,6 +362,8 @@ async function noteMode($: EngineInterface, mode: string | undefined) {
 export const register: Register = (on, options) => {
   const cfg = parseConfig(options)
   const C = PALETTES[cfg.palette]
+  // The session log's lines keep their colours under mono: who did what is the one place colour reads at a glance.
+  const LC = PALETTES[cfg.palette === 'mono' ? 'theme' : cfg.palette]
   // tool.check carries no loop id; the tool.call around it does, keyed by the call's id.
   const callLoop = new Map<string, string | null>()
 
@@ -1486,7 +1488,7 @@ export const register: Register = (on, options) => {
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 1 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + 6 + (v.gateOpen ? 5 : 0) + (cards.length === 0 ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (cards.length > 0 ? 2 : 0) + (panels.includes('background') && bgAll.length > 0 ? 3 + Math.min(5, bgAll.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
@@ -1507,7 +1509,7 @@ export const register: Register = (on, options) => {
     const thumbTo = Math.max(thumbFrom + 1, Math.ceil(((back + nLog) / allShown.length) * nLog))
     const barOf = (fromBottom: number) => (fromBottom >= thumbFrom && fromBottom < thumbTo ? '┃' : '│')
     const colorOf = (l: LogLine) =>
-      l.kind === 'error' ? C.warn : l.kind === 'consult' ? C.arch : l.who === 'main' ? C.main : l.who === 'gate' ? C.gate : l.who === 'you' ? C.text : C.agent
+      l.kind === 'error' ? LC.warn : l.kind === 'consult' ? LC.arch : l.who === 'main' ? LC.main : l.who === 'gate' ? LC.gate : l.who === 'you' ? LC.text : LC.agent
     // Below 40 columns a line keeps its minute, not its second, and a shorter name.
     const logPanel = (w: number) => (
       <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} width={w} {...(fillRows ? { flexGrow: 1 } : {})}>
@@ -1530,7 +1532,7 @@ export const register: Register = (on, options) => {
                 {l.who}
               </Text>
             </Box>
-            <Text color={l.kind === 'error' ? C.warn : l.kind === 'tool' ? C.dim : C.text} wrap="truncate">
+            <Text color={l.kind === 'error' ? LC.warn : l.kind === 'tool' ? LC.dim : LC.text} wrap="truncate">
               {l.text}
             </Text>
             {hasBar ? <Box flexGrow={1} /> : null}
@@ -1541,6 +1543,14 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
+    // Agents and other loops draw bare rows: framed like every other panel, their title inside.
+    const framed = (w: number, body: RenderChildren | null) =>
+      body === null ? null : (
+        <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} width={w}>
+          {body}
+        </Box>
+      )
+
     const draw = (p: Panel, w: number) =>
       p === 'main'
         ? mainPanel(w)
@@ -1549,9 +1559,9 @@ export const register: Register = (on, options) => {
           : p === 'gate'
             ? gatePanel(w)
             : p === 'agents'
-              ? agentsPanel(w)
+              ? framed(w, agentsPanel(w - 4))
               : p === 'loops'
-                ? loopsPanel(w)
+                ? framed(w, loopsPanel(w - 4))
                 : p === 'background'
                   ? backgroundPanel(w)
                 : p === 'receipt'
