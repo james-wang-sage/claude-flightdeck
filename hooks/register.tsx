@@ -1212,7 +1212,7 @@ export const register: Register = (on, options) => {
                 const isOn = lastConsult?.moment === mo
                 return (
                   // Under mono the moment that fired is near-white and the others faint: one grey would read as none.
-                  <Text color={isOn ? (cfg.palette === 'mono' ? YOU_MONO : C.arch) : cfg.palette === 'mono' ? C.faint : C.dim} bold={isOn}>
+                  <Text color={isOn ? (cfg.palette === 'mono' ? C.text : C.arch) : cfg.palette === 'mono' ? C.faint : C.dim}>
                     {isOn ? '◆' : '◇'} {mo}
                   </Text>
                 )

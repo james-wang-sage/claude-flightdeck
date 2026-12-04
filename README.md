@@ -92,6 +92,18 @@ A tool call is one line when it is an edit, fails (`✗`, warning colour) or is 
 
 Connectors animate only while work flows: a turn is running, an agent is running, or a consult is open. Panels with nothing to show take no room, so a session without subagents shows just the main box and the log.
 
+### Colour means attention
+
+Under `mono`, the default, brightness says how much a thing asks of you:
+
+- **Grey** is the resting state: everything you need not act on, the pane's frames, labels and figures.
+- **Near-white** asks for a glance: your own messages in the session log, and a clock still running.
+- **Colour** asks for more: green while the main loop is working; amber, then red, for a context near its
+  compaction or a rate-limit window ahead of its budget; red for an error in the session log.
+
+A mark that only tells one item from another (the advisor moment that fired, a gate verdict) uses a
+shape or a shade of grey, never white or colour.
+
 ## Use
 
 | Command | Does |

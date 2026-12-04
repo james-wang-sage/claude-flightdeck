@@ -49,6 +49,7 @@ What the test kit (`claude-code/testing`) does not show at first sight:
 
 ## Ground rules
 
+- **Colour means attention.** Grey rests, near-white asks for a glance, colour asks for more: README "Colour means attention". A mark that only distinguishes uses a shape or a grey.
 - **A test's title states only what it asserts.** A claim in the title with no `expect` behind it reads as covered when it is not.
 - **Real data only.** Every number on the pane must come from a session event. If something is inferred, label it in the pane and in the README's "What is inferred" section. Before deriving a figure, search `claude-code.d.ts` for a field that reports it: the compaction point was taken from `rawMaxTokens` (400K) while the breakdown's `autoCompactThreshold` gave the real one (367K).
 - **Watch, don't act.** Hooks pass their events on unchanged; Flightdeck never denies, rewrites or delays anything.

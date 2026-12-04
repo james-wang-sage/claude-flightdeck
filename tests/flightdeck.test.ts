@@ -1781,7 +1781,7 @@ test('under mono a log line is one grey but yours; a refusal is marked ✗ in it
   await ui.unmount()
 })
 
-test('under mono the advisor moment that fired stands out by brightness, not hue', async ($, on) => {
+test('under mono the advisor moment that fired is grey, its mark filled, the others a fainter grey', async ($, on) => {
   engine(on)
   await $.turn.start({ text: 'go', turnId: 'MO1' })
   await $.session
@@ -1795,7 +1795,8 @@ test('under mono the advisor moment that fired stands out by brightness, not hue
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   const on1 = await ui.find({ type: 'Text', text: /^◆ before a plan$/ })
   const off = await ui.find({ type: 'Text', text: /^◇ before done$/ })
-  expect([on1?.props.color, on1?.props.bold, off?.props.color]).toEqual(['#f2f2f2', true, 'subtle'])
+  // Grey like the pane, not near-white: the filled ◆ and a lighter grey than ◇'s mark the moment.
+  expect([on1?.props.color, off?.props.color]).toEqual(['inactive', 'subtle'])
   await ui.unmount()
 })
 
