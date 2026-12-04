@@ -72,6 +72,7 @@ import {
   parseConfig,
   prettyModel,
   tallyTools,
+  ctxLevel,
   normalizeBackground,
   isBackgroundLive,
   taskNotices,
@@ -364,6 +365,8 @@ export const register: Register = (on, options) => {
   const C = PALETTES[cfg.palette]
   // Under mono the session log is monochrome too, but for its errors: the one colour left in the pane.
   const LC = cfg.palette === 'mono' ? { ...PALETTES.mono, warn: PALETTES.theme.warn } : C
+  // Warnings keep their colours under mono too: they light only when something nears its limit.
+  const A = cfg.palette === 'mono' ? PALETTES.theme : C
   // tool.check carries no loop id; the tool.call around it does, keyed by the call's id.
   const callLoop = new Map<string, string | null>()
 
@@ -1005,6 +1008,7 @@ export const register: Register = (on, options) => {
     const effortN = { low: 1, medium: 2, high: 3, xhigh: 4, max: 4 }[m.effort] ?? 0
     const ctxFill = contextFill(u)
     const ctxGauge = ctxFill.pct !== null ? gauge(ctxFill.pct, 10) : null
+    const ctxColor = { ok: C.main, warn: A.amber, alert: A.warn }[ctxLevel(u)]
     // The title row: the model, then the architect where one has been seen, then the state at the right.
     // What the row cannot hold wraps under it, never cut.
     const mainState = m.isRunning ? '● working' : `○ idle${bgNote}`
@@ -1057,9 +1061,9 @@ export const register: Register = (on, options) => {
                 {
                   spans: [
                     { text: 'ctx ', dim: true },
-                    { text: ctxGauge.on, color: ctxFill.pct !== null && ctxFill.pct >= 80 ? C.warn : C.main },
+                    { text: ctxGauge.on, color: ctxColor },
                     { text: ctxGauge.off, color: C.faint },
-                    { text: ` ${Math.round(ctxFill.pct ?? 0)}%`, bold: true },
+                    { text: ` ${Math.round(ctxFill.pct ?? 0)}%`, bold: true, ...(ctxLevel(u) === 'ok' ? {} : { color: ctxColor }) },
                   ],
                 },
                 u.tokens !== null ? { spans: [{ text: `${kTokens(u.tokens)}/${kTokens(ctxFill.window)}`, dim: true }] } : null,
@@ -1085,7 +1089,7 @@ export const register: Register = (on, options) => {
                       lead: i > 0 ? 1 : 0,
                       spans: [
                         { text: `${limitLabel(l.kind).padEnd(3)} `, dim: true },
-                        { text: lg.on, color: l.pct >= 80 ? C.warn : C.main },
+                        { text: lg.on, color: l.pct >= 80 ? A.warn : C.main },
                         { text: lg.off, color: C.faint },
                       ],
                     },

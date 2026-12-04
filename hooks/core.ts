@@ -338,6 +338,17 @@ export const contextFill = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow'
   return { window, pct: u.tokens !== null && window > 0 ? (u.tokens * 100) / window : null }
 }
 
+/**
+ * How near the context is to compacting: `warn` from 80% of the point it compacts at (the compaction
+ * window when one was read, else the model's), `alert` from 90%. 400K of a 1M window: 32% and 36%.
+ */
+export const ctxLevel = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow'>): 'ok' | 'warn' | 'alert' => {
+  const at = u.compactWindow ?? u.window
+  if (u.tokens === null || at <= 0) return 'ok'
+  const f = u.tokens / at
+  return f >= 0.9 ? 'alert' : f >= 0.8 ? 'warn' : 'ok'
+}
+
 /** Reads of the compaction window that may miss (no session bound yet) before a model window stops asking. */
 export const COMPACT_TRIES = 3
 

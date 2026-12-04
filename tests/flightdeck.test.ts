@@ -42,6 +42,7 @@ import {
   parseConfig,
   prettyModel,
   promptLine,
+  ctxLevel,
   handbackOf,
   adviceLine,
   receiptOf,
@@ -1700,5 +1701,11 @@ test('mono, the default, draws the pane and the log in the text colour, but for 
   expect((await ui.find({ type: 'Text', text: /^go$/ }))?.props.color).toBe('text') // your prompt's line
   expect((await ui.find({ type: 'Text', text: /^you$/ }))?.props.color).toBe('text')
   await ui.unmount()
+})
+
+test('the context warns at 80% of the point it compacts at and alerts at 90%', () => {
+  const at = (tokens: number | null, compactWindow: number | null) => ctxLevel({ tokens, window: 1_000_000, compactWindow })
+  expect([at(310_000, 400_000), at(320_000, 400_000), at(360_000, 400_000), at(null, 400_000)]).toEqual(['ok', 'warn', 'alert', 'ok'])
+  expect([at(790_000, null), at(800_000, null), at(900_000, null)]).toEqual(['ok', 'warn', 'alert']) // no compaction window read
 })
 
