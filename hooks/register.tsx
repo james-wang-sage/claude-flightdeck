@@ -1377,6 +1377,9 @@ export const register: Register = (on, options) => {
     // Elsewhere (inline frame fits the tree, desktop) keep the row estimate.
     const fillRows = e.surface === 'terminal' && e.props.placement !== 'inline' ? e.props.scroll?.bodyRows : undefined
     isLogScrollable = Boolean(fillRows)
+    // The name column fits the longest fixed author (the architect's label, or `engine`) and a space;
+    // a subagent's longer name is cut to it.
+    const whoWidth = Math.max(...['you', 'main', 'engine', 'gate', cfg.architectLabel.toLowerCase()].map(cellWidth)) + 1
     const allShown = viewed ? lines.filter(l => l.agentId === viewed) : lines
     const back = fillRows ? Math.min(logBack, Math.max(0, allShown.length - 1)) : 0
     const shownLines = allShown.slice(0, allShown.length - back).slice(fillRows ? -LOG_KEEP : -nLog)
@@ -1405,7 +1408,7 @@ export const register: Register = (on, options) => {
             <Box width={w < 40 ? 6 : 9} flexShrink={0}>
               <Text color={C.faint}>{w < 40 ? fmtClock(l.at).slice(0, 5) : fmtClock(l.at)}</Text>
             </Box>
-            <Box width={10} flexShrink={0}>
+            <Box width={whoWidth} flexShrink={0}>
               <Text color={colorOf(l)} bold wrap="truncate">
                 {l.who}
               </Text>
