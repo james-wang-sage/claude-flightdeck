@@ -53,6 +53,7 @@ import {
   limitLabel,
   limitOf,
   fmtResetIn,
+  limitLevel,
   fmtSpeed,
   listOf,
   logRows,
@@ -1144,8 +1145,9 @@ export const register: Register = (on, options) => {
                 // the cost (a flat plan makes it the least of these) follows the windows.
                 ...u.limits.slice(0, 2).flatMap((l, i): Piece[] => {
                   const lg = gauge(l.pct, 10)
-                  // Warned like the context: the warning colour from 80%, the error colour from 90%.
-                  const limitColor = l.pct >= 90 ? A.warn : l.pct >= 80 ? A.amber : null
+                  // Against the window's time: red once used outruns the time gone, amber from 90% of it.
+                  const level = limitLevel(l, now)
+                  const limitColor = level === 'alert' ? A.warn : level === 'warn' ? A.amber : null
                   // The time to each reset where the line has room for it: both windows fit from 56 columns.
                   const resetIn = w >= 56 ? fmtResetIn(l.resetsAt, now) : ''
                   // Two pieces, so a narrow pane wraps the figures under the gauge rather than losing either.

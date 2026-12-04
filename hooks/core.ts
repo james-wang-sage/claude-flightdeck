@@ -454,6 +454,20 @@ export const limitOf = (r: { kind: string; percentUsed: number; resetsAt?: strin
   return { kind: r.kind, pct: r.percentUsed, resetsAt: Number.isFinite(at) ? at : null }
 }
 
+/** A rate-limit window's length by its kind; null when unknown. */
+const limitSpanOf = (kind: string) => (kind.startsWith('seven_day') ? 7 * 86_400_000 : kind.startsWith('five_hour') ? 5 * 3_600_000 : null)
+
+/**
+ * How a window's use stands against its time: `alert` once the share used passes the share of the
+ * window gone, `warn` from 90% of it. Without a reset time or a known length: 80% and 90% used.
+ */
+export const limitLevel = (l: { kind: string; pct: number; resetsAt?: number | null }, now: number): 'ok' | 'warn' | 'alert' => {
+  const span = limitSpanOf(l.kind)
+  if (span === null || l.resetsAt === null || l.resetsAt === undefined) return l.pct >= 90 ? 'alert' : l.pct >= 80 ? 'warn' : 'ok'
+  const gone = Math.min(100, Math.max(0, (100 * (span - (l.resetsAt - now))) / span))
+  return l.pct > gone ? 'alert' : l.pct >= 0.9 * gone ? 'warn' : 'ok'
+}
+
 /** Time left until a window resets, its two largest units: `25m`, `3h10m`, `4d2h`; empty when unknown or past. */
 export const fmtResetIn = (resetsAt: number | null | undefined, now: number) => {
   if (resetsAt === null || resetsAt === undefined || resetsAt <= now) return ''

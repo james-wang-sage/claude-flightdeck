@@ -3,6 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Plugin, TestBody } from 'claude-code/testing'
 
 import {
+  limitLevel,
   DEFAULT_ARCHITECT,
   DEFAULT_GATE,
   DEFAULT_TURN,
@@ -1810,7 +1811,7 @@ test('under mono the running turn clock is near-white', async ($, on) => {
   await ui.unmount()
 })
 
-test('a rate-limit window warns like the context: the warning colour from 80%, the error colour from 90%', async ($, on) => {
+test('a rate-limit window with no reset time warns at 80% and 90% used', async ($, on) => {
   engine(on)
   on('session.measure', (_$, e) => ({ changed: e.changed }))
   const colorAt = async (pct: number) => {
@@ -1855,5 +1856,13 @@ test('the agents panel hides 5 s after the last agent ends', async ($, on) => {
   const at4s = await shown()
   await clock.advance(2000)
   expect([atEnd, at4s, await shown()]).toEqual([true, true, false])
+})
+
+test('a weekly window is red once its use outruns the share of the week gone, amber from 90% of it', () => {
+  const week = 7 * 86_400_000
+  const now = 1_000_000_000
+  const half = { kind: 'seven_day', resetsAt: now + week / 2 } // half the week gone
+  expect([40, 45, 50, 51].map(pct => limitLevel({ ...half, pct }, now))).toEqual(['ok', 'warn', 'warn', 'alert'])
+  expect(limitLevel({ kind: 'seven_day', pct: 85, resetsAt: null }, now)).toBe('warn') // no reset: 80% / 90%
 })
 
