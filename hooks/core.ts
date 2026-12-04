@@ -126,6 +126,17 @@ export const isBackgroundLive = (b: Background, now: number) => b.deadline === n
  * The task notifications in a text: each one's task id and, when it says the task ended, its status.
  * A monitor's stream event comes in a notification too; one with a status that is not an end is an event.
  */
+/** A short digest of a text (FNV-1a), to recognise it again without keeping it. */
+export const digest = (s: string) => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i += 1) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193)
+  return (h >>> 0).toString(36)
+}
+
+/** Whether a text is only task notifications, as the engine sends them; a prompt quoting one is the person's. */
+export const isOnlyNotices = (text: string) =>
+  /^\s*<task-notification>/.test(text) && text.replace(/<task-notification>[\s\S]*?<\/task-notification>/g, '').trim() === ''
+
 export const taskNotices = (text: string): { id: string; end: string | null; key: string }[] =>
   [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)].flatMap(n => {
     const body = n[1] ?? ''
@@ -133,7 +144,7 @@ export const taskNotices = (text: string): { id: string; end: string | null; key
     if (!id) return []
     const status = /<status>([^<]+)<\/status>/.exec(body)?.[1]?.trim() ?? ''
     const isEnd = /^(completed|success|failed|failure|killed|stopped|timeout|timed_out|error)$/.test(status)
-    return [{ id, end: isEnd ? status : null, key: body }]
+    return [{ id, end: isEnd ? status : null, key: `${id}:${digest(body)}` }]
   })
 
 export const normalizeLog = (stored: unknown): LogLine[] =>
@@ -214,7 +225,10 @@ export type Colors = Record<'main' | 'agent' | 'gate' | 'cleared' | 'arch' | 'am
  * your own lines in the session log near-white (`YOU_MONO`), its errors in the theme's error colour.
  */
 /** Your lines in the session log under mono: near-white, a step below the theme's pure white text. */
-export const YOU_MONO = '#d0d0d0'
+export const YOU_MONO = '#f2f2f2'
+
+/** The session log's other lines under mono: a step darker than the pane's grey, tool runs darker still. */
+export const LOG_MONO = { main: '#7c7c7c', agent: '#7c7c7c', gate: '#7c7c7c', arch: '#7c7c7c', text: '#7c7c7c', dim: '#5e5e5e' }
 
 export const PALETTES: Record<Palette, Colors> = {
   theme: {
@@ -452,7 +466,8 @@ export const limitLabel = (kind: string) =>
 // characters and scan to the run's end each time (`\b` before a class that holds `-` or `.`) is quadratic.
 const SECRETS: [RegExp, string][] = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '•••'],
-  [/(authorization\s*[:=]\s*)(bearer\s+|basic\s+)?\S+/gi, '$1$2•••'],
+  // `Authorization: Basic x`, and JSON's `"authorization": "Basic x"`.
+  [/(authorization["']?\s*[:=]\s*["']?)(bearer\s+|basic\s+)?[^\s"']+/gi, '$1$2•••'],
   [/\b(bearer)\s+[A-Za-z0-9._~+/-]{8,}=*/gi, '$1 •••'],
   [/\b(sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|xox[abprs])[-_][A-Za-z0-9_-]{8,}/g, '•••'],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '•••'],
@@ -461,8 +476,8 @@ const SECRETS: [RegExp, string][] = [
   [/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+/g, '•••'],
   [/\bATATT[A-Za-z0-9_=-]{10,}/g, '•••'],
   // The quote a key may end on is JSON's: {"password":"x"}. An unquoted value runs to whitespace, commas and all.
-  [/((?:api[_-]?key|access[_-]?token|token|secret|password|passwd|pwd)["']?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1•••'],
-  [/(--(?:token|password|api-key|secret)[= ])("[^"]*"|'[^']*'|\S+)/gi, '$1•••'],
+  [/((?:api[_-]?key|access[_-]?token|token|secret|password|passwd|pwd)["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi, '$1•••'],
+  [/(--(?:token|password|api-key|secret)[= ])("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi, '$1•••'],
   [/(\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)=)\S+/g, '$1•••'],
   // The password of a URL's user, any scheme, `/` and all (an AWS secret key has them). It ends before the
   // next `://`, so a try started at one `://` never scans past another.
@@ -509,9 +524,15 @@ export const trimRecent = (list: Check[], max: number): Check[] => {
 
 export const recordCheck = (g: Gate, c: Check): Gate => {
   const t = g.totals[c.bucket]
+  const kept = trimRecent([...g.recent, c], 80)
+  // Past 160 pending asks the oldest go: their settle can no longer find them, so they leave the pending count.
+  const dropped = kept.length === g.recent.length + 1 ? [] : [...g.recent, c].filter(x => x.verdict === 'ask' && !kept.includes(x))
   return {
-    recent: trimRecent([...g.recent, c], 80),
-    totals: { ...g.totals, [c.bucket]: { ...t, [c.verdict]: t[c.verdict] + 1 } },
+    recent: kept,
+    totals: dropped.reduce(
+      (all, d) => ({ ...all, [d.bucket]: { ...all[d.bucket], ask: Math.max(0, all[d.bucket].ask - 1) } }),
+      { ...g.totals, [c.bucket]: { ...t, [c.verdict]: t[c.verdict] + 1 } },
+    ),
   }
 }
 
@@ -797,8 +818,8 @@ export const handbackOf = (text: string): { from: string; body: string } | null 
 
 /** The advice line a pane shows for a report: its first real line, credentials masked, markdown markers stripped, cut to 160. */
 export const adviceLine = (report: string) => {
-  const first = report.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('[') && !l.startsWith('<')) ?? ''
-  return shorten(redact(first).replace(/\*\*|__/g, '').replace(/^[#>*\s-]+/, ''), 160)
+  const first = redact(report).split('\n').map(l => l.trim()).find(l => l && !l.startsWith('[') && !l.startsWith('<')) ?? ''
+  return shorten(first.replace(/\*\*|__/g, '').replace(/^[#>*\s-]+/, ''), 160)
 }
 
 export const elapsedOf = (c: AgentCard, now: number) => (c.endedAt ?? now) - c.spawnedAt

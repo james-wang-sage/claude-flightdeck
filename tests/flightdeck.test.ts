@@ -48,6 +48,7 @@ import {
   receiptOf,
   recordCheck,
   redact,
+  isOnlyNotices,
   settleCheck,
   shorten,
   stripControl,
@@ -1698,8 +1699,8 @@ test('mono, the default, draws the pane and the log in grey, your lines near-whi
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /· main$/ }))?.props.color).toBe('inactive')
   expect((await ui.find({ type: 'Text', text: /^Bash → make {2}✗$/ }))?.props.color).toBe('error')
-  expect((await ui.find({ type: 'Text', text: /^go$/ }))?.props.color).toBe('#d0d0d0') // your prompt's line
-  expect((await ui.find({ type: 'Text', text: /^you$/ }))?.props.color).toBe('#d0d0d0')
+  expect((await ui.find({ type: 'Text', text: /^go$/ }))?.props.color).toBe('#f2f2f2') // your prompt's line
+  expect((await ui.find({ type: 'Text', text: /^you$/ }))?.props.color).toBe('#f2f2f2')
   await ui.unmount()
 })
 
@@ -1707,5 +1708,45 @@ test('the context warns at 80% of the point it compacts at and alerts at 90%', (
   const at = (tokens: number | null, compactWindow: number | null) => ctxLevel({ tokens, window: 1_000_000, compactWindow })
   expect([at(310_000, 400_000), at(320_000, 400_000), at(360_000, 400_000), at(null, 400_000)]).toEqual(['ok', 'warn', 'alert', 'ok'])
   expect([at(790_000, null), at(800_000, null), at(900_000, null)]).toEqual(['ok', 'warn', 'alert']) // no compaction window read
+})
+
+test('credentials are masked in quoted JSON keys and in quoted values with escaped quotes, advice masked whole', () => {
+  expect(redact('{"Authorization": "Basic dXNlcjpzZWNyZXQ="}')).not.toContain('dXNlcjpzZWNyZXQ')
+  expect(redact('{"password":"ab\\"cd-tail"}')).not.toContain('tail')
+  expect(adviceLine('See token: "line one\nTAILSECRET"')).not.toContain('TAILSECRET')
+})
+
+test('a pending ask the hard cap drops leaves the pending count', () => {
+  let g = DEFAULT_GATE
+  for (let i = 0; i < 161; i += 1) g = recordCheck(g, check(`q${i}`, 'ask'))
+  expect([g.recent.length, gateSummary(g).ask]).toEqual([160, 160])
+  for (let i = 1; i < 161; i += 1) g = settleCheck(g, `q${i}`, true)
+  expect(gateSummary(g).ask).toBe(0)
+})
+
+test('only a text of nothing but notices is a notice; a prompt quoting one is the person\'s', () => {
+  const n = '<task-notification><task-id>b9</task-id><status>completed</status></task-notification>'
+  expect([isOnlyNotices(n), isOnlyNotices(`\n${n}\n${n}`), isOnlyNotices(`look at this: ${n}`)]).toEqual([true, true, false])
+})
+
+test('a background task logs its end once when TaskStop and its notice both arrive, and one that ended first never shows', async ($, on) => {
+  engine(on)
+  on('tool.call', (_$, e) => {
+    const tool = String((e as { tool?: unknown }).tool)
+    const cmd = String((e as { command?: unknown }).command)
+    if (tool === 'Bash') return { result: { backgroundTaskId: cmd === 'early' ? 'e1' : 'r1' }, text: 'started' }
+    if (tool === 'TaskStop') return { result: { task_id: 'r1' }, text: 'stopped' }
+    return { result: {}, text: 'ok' }
+  })
+  const notice = (id: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>killed</status>\n</task-notification>`
+  await $.tool.call({ tool: 'Bash', command: 'race', description: 'Race me', run_in_background: true } as never)
+  await Promise.all([$.tool.call({ tool: 'TaskStop', task_id: 'r1' } as never), $.turn.start({ text: notice('r1'), turnId: 'R1' })])
+  // The end of e1 arrives before its start is recorded.
+  await $.turn.start({ text: notice('e1'), turnId: 'R2' })
+  await $.tool.call({ tool: 'Bash', command: 'early', description: 'Early bird', run_in_background: true } as never)
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text', text: /^Race me · / })).length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /^Early bird$/ })).toBeUndefined()
+  await ui.unmount()
 })
 

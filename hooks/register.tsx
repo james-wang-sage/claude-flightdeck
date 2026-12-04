@@ -72,6 +72,8 @@ import {
   parseConfig,
   prettyModel,
   tallyTools,
+  LOG_MONO,
+  isOnlyNotices,
   YOU_MONO,
   ctxLevel,
   normalizeBackground,
@@ -173,7 +175,7 @@ async function migrate($: EngineInterface) {
 // The log keeps LOG_KEEP lines; the pane shows the newest, or `logBack` lines further back once the
 // person scrolls it (the pane itself fits its seat, so a scroll over it moves the log instead).
 /** Rows a docked terminal pane shows past `scroll.bodyRows`, measured by eye on 2.1.337 (one blank row). */
-const DOCK_SPARE_ROWS = 1
+const DOCK_SPARE_ROWS = 0
 
 const LOG_KEEP = 200
 let logBack = 0
@@ -260,7 +262,7 @@ async function noteBackgroundStart($: EngineInterface, e: { tool: string }, resu
     return
   }
   const id = e.tool === 'Bash' ? r.backgroundTaskId : e.tool === 'Monitor' ? r.taskId : undefined
-  if (typeof id !== 'string') return
+  if (typeof id !== 'string' || endedEarly.delete(id)) return
   const input = e as unknown as Record<string, unknown>
   const now = await $.clock.now()
   const isMonitor = e.tool === 'Monitor'
@@ -278,28 +280,47 @@ async function noteBackgroundStart($: EngineInterface, e: { tool: string }, resu
 
 async function endBackground($: EngineInterface, id: string, status: string) {
   const [list, now] = await Promise.all([read($, background), $.clock.now()])
-  const b = normalizeBackground(list).find(x => x.id === id)
+  if (!normalizeBackground(list).some(x => x.id === id)) {
+    // Ended before its start was recorded: the start, when it comes, is dropped.
+    endedEarly.add(id)
+    if (endedEarly.size > 50) endedEarly.delete(endedEarly.values().next().value as string)
+    return false
+  }
+  // Claimed in one update: of a TaskStop and a notice racing, only the one that removes it logs.
+  let b: Background | undefined
+  await update($, background, l => {
+    const all = normalizeBackground(l)
+    b = all.find(x => x.id === id)
+    return all.filter(x => x.id !== id)
+  })
   if (!b) return false
-  await update($, background, l => normalizeBackground(l).filter(x => x.id !== id))
   const isOk = status === 'completed' || status === 'success'
   const what = isOk ? 'done' : status
   await say($, b.kind, `${b.label || b.id} · ${what} · ${fmtDuration(now - b.startAt)}${b.events ? ` · ${b.events} events` : ''}`, isOk ? 'done' : 'error')
   return true
 }
 
+const endedEarly = new Set<string>()
+
 // A notification can reach us twice (as a turn's opening text and as the row it is stored in): once each.
-const seenNotices = new Set<string>()
+// Keyed by task and a digest of the body, kept 10 s: two identical events of one monitor further apart both count.
+// ponytail: a time window, not an event id; the notices carry none.
+const seenNotices = new Map<string, number>()
+const NOTICE_DUP_MS = 10_000
 
 /** Settles the task notifications in a text; true when each one names a task we track (its line is then ours, not the engine's). */
 async function settleTaskNotices($: EngineInterface, text: string) {
+  // Only a text that is nothing but notices: a prompt that quotes one is the person's, logged whole.
+  if (!isOnlyNotices(text)) return false
   const notices = taskNotices(text)
   if (notices.length === 0) return false
+  const now = await $.clock.now()
   let isAllKnown = true
   for (const n of notices) {
-    if (seenNotices.has(n.key)) continue
-    seenNotices.add(n.key)
-    if (seenNotices.size > 200) seenNotices.delete(seenNotices.values().next().value as string)
+    const at = seenNotices.get(n.key)
+    if (at !== undefined && now - at < NOTICE_DUP_MS) continue
     if (n.end !== null) {
+      seenNotices.set(n.key, now)
       if (!(await endBackground($, n.id, n.end))) isAllKnown = false
       continue
     }
@@ -308,6 +329,9 @@ async function settleTaskNotices($: EngineInterface, text: string) {
       isAllKnown = false
       continue
     }
+    // Seen only once it counts: a notice for a task not yet recorded stays countable.
+    seenNotices.set(n.key, now)
+    if (seenNotices.size > 200) seenNotices.delete(seenNotices.keys().next().value as string)
     await update($, background, l => normalizeBackground(l).map(b => (b.id === n.id ? { ...b, events: b.events + 1 } : b)))
   }
   return isAllKnown
@@ -368,7 +392,8 @@ export const register: Register = (on, options) => {
   const cfg = parseConfig(options)
   const C = PALETTES[cfg.palette]
   // Under mono the session log is monochrome too, but for its errors: the one colour left in the pane.
-  const LC = cfg.palette === 'mono' ? { ...PALETTES.mono, warn: PALETTES.theme.warn } : C
+  // Under mono the log's other lines sit a step below the pane's grey, so your own stand out.
+  const LC = cfg.palette === 'mono' ? { ...PALETTES.mono, ...LOG_MONO, warn: PALETTES.theme.warn } : C
   const YOU = cfg.palette === 'mono' ? YOU_MONO : C.text
   // Warnings keep their colours under mono too: they light only when something nears its limit.
   const A = cfg.palette === 'mono' ? PALETTES.theme : C
@@ -745,7 +770,7 @@ export const register: Register = (on, options) => {
     const card: AgentCard = {
       ...normalizeCard({}),
       id,
-      type: e.name ?? e.subagentType,
+      type: e.name ? shorten(redact(e.name), 40) : e.subagentType,
       model: started.model,
       // Kept whole for the expanded card, so masked and cleaned here rather than by a cut.
       description: stripControl(redact(e.description ?? '')),
