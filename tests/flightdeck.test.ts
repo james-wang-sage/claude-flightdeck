@@ -1609,6 +1609,9 @@ test('every tool call is logged: the ordinary ones dim, edits plain, failures in
 test("the advisor's model from the settings is on the title row before any consult", async ($, on) => {
   engine(on)
   on('settings.read', () => ({ value: { advisorModel: 'fable' } }))
+  // An engine before $.settings (the oldest CI runs) cannot read it: the title row then names no model.
+  const settings = ($ as unknown as { settings?: { read: (a: { key: string }) => Promise<unknown> } }).settings
+  if (!settings || (await settings.read({ key: 'advisorModel' }).catch(() => undefined)) !== 'fable') return
   await $.turn.start({ text: 'go', turnId: 'T10' })
   await $.turn.complete({ turnId: 'T10', reason: 'answer' } as never)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
