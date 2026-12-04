@@ -1619,3 +1619,19 @@ test("the advisor's model from the settings is on the title row before any consu
   expect(await ui.find({ text: /Advisor · / })).toBeUndefined() // no consult yet: no architect panel
   await ui.unmount()
 })
+
+test('a pane too narrow for the title truncates it rather than dropping it', async ($, on) => {
+  engine(on)
+  on('turn.step', async function* () {
+    const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: 'claude-opus-5-5' }
+    yield { kind: 'stop' as const, stopReason: 'end_turn' as const, usage }
+    return { turnId: 'N1', index: 0, answer: 'ok', toolUses: [], stopReason: 'end_turn' as const, usage }
+  })
+  const s = $.turn.step({ turnId: 'N1', index: 0, model: 'claude-opus-5-5', messageCount: 1 })
+  for await (const _ of s) void _
+  await s.result
+  // 24 columns leave the title 13 cells beside its state; `Opus 5.5 · main` is 15.
+  const ui = await $.ui.mount({ ...pane(24), surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^Opus 5\.5 · main$/ })).toBeDefined()
+  await ui.unmount()
+})

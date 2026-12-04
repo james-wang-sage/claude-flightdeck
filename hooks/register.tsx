@@ -846,13 +846,15 @@ export const register: Register = (on, options) => {
     const styleOf = (s: Span) => ({ ...(s.color ? { color: s.color } : {}), ...(s.dim ? { dimColor: true } : {}), ...(s.bold ? { bold: true } : {}) })
     const widthOf = (p: Piece) => p.spans.reduce((n, s) => n + cellWidth(s.text), 0)
     // Pieces in rows of `room` cells, in order: what a row cannot hold starts the next, so nothing is dropped.
-    // A row's first piece loses its lead. One piece wider than the room keeps a row to itself.
+    // A row's first piece loses its lead. One piece wider than the room keeps a row to itself and is truncated
+    // there (`fill`), since `line()` would otherwise drop it.
     const rowsOf = (pieces: (Piece | null)[], room: number, gap = 1): Piece[][] => {
       const rest = pieces.filter((p): p is Piece => p !== null)
       const rows: Piece[][] = []
       while (rest.length > 0) {
         const n = Math.max(1, piecesThatFit(rest.map((p, i) => ({ width: widthOf(p), lead: i === 0 ? 0 : p.lead })), room, gap))
-        rows.push(rest.splice(0, n).map((p, i) => (i === 0 ? { ...p, lead: 0 } : p)))
+        const row = rest.splice(0, n).map((p, i) => (i === 0 ? { ...p, lead: 0 } : p))
+        rows.push(row.length === 1 && row[0] && widthOf(row[0]) > room ? [{ ...row[0], fill: true }] : row)
       }
       return rows
     }
