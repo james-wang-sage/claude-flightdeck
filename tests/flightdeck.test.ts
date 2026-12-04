@@ -454,15 +454,15 @@ test('the server-side advisor is read from assistant rows: consulting, then on c
       .catch(() => undefined) // the test has no transcript to store rows in
   await row([{ type: 'server_tool_use', id: 'srv1', name: 'advisor', input: {} }])
   const mid = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await mid.find({ text: /ARCHITECT · advising/ })).toBeDefined()
-  expect(await mid.find({ text: /^◆ architect advising$/ })).toBeDefined() // on the main box's title row too
+  expect(await mid.find({ text: /Advisor · advising/ })).toBeDefined()
+  expect(await mid.find({ text: /^◆ Advisor advising$/ })).toBeDefined() // on the main box's title row too
   expect(await mid.find({ text: /◆ before a plan/ })).toBeDefined()
   await mid.unmount()
 
   await row([{ type: 'advisor_tool_result', tool_use_id: 'srv1', content: { type: 'advisor_redacted_result' } }])
   const after = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await after.find({ text: /ARCHITECT · on call/ })).toBeDefined()
-  expect(await after.find({ text: /^◇ architect ×1 · \d+s ago$/ })).toBeDefined()
+  expect(await after.find({ text: /Advisor · on call/ })).toBeDefined()
+  expect(await after.find({ text: /^◇ Advisor ×1 · \d+s ago$/ })).toBeDefined()
   expect(await after.find({ text: /^1$/ })).toBeDefined()
   await after.unmount()
 })
@@ -483,12 +483,12 @@ test('the server-side advisor is read only from rows that come in by the respons
       .catch(() => undefined) // the test has no transcript to store rows in
   await row('hook-context', 'srvH')
   const before = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await before.find({ text: /ARCHITECT · advising/ })).toBeUndefined()
+  expect(await before.find({ text: /Advisor · advising/ })).toBeUndefined()
   await before.unmount()
 
   await row('response', 'srvR')
   const after = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await after.find({ text: /ARCHITECT · advising/ })).toBeDefined()
+  expect(await after.find({ text: /Advisor · advising/ })).toBeDefined()
   await after.unmount()
 })
 
@@ -541,7 +541,7 @@ test('a consult whose start and result share one row closes, and its review flag
     })
     .catch(() => undefined)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await ui.find({ text: /ARCHITECT · on call/ })).toBeDefined()
+  expect(await ui.find({ text: /Advisor · on call/ })).toBeDefined()
   expect(await ui.find({ text: /◆ before done/ })).toBeDefined()
   expect(await ui.find({ text: /reviewing before done/ })).toBeUndefined()
   await ui.unmount()
@@ -1603,5 +1603,16 @@ test('every tool call is logged: the ordinary ones dim, edits plain, failures in
   const failed = await colorOf(/^Bash → make fail {2}✗$/)
   expect(failed).toBeDefined()
   expect([dim, edit]).not.toContain(failed)
+  await ui.unmount()
+})
+
+test("the advisor's model from the settings is on the title row before any consult", async ($, on) => {
+  engine(on)
+  on('settings.read', () => ({ value: { advisorModel: 'fable' } }))
+  await $.turn.start({ text: 'go', turnId: 'T10' })
+  await $.turn.complete({ turnId: 'T10', reason: 'answer' } as never)
+  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await ui.find({ text: /^◇ Advisor Fable$/ })).toBeDefined()
+  expect(await ui.find({ text: /Advisor · / })).toBeUndefined() // no consult yet: no architect panel
   await ui.unmount()
 })

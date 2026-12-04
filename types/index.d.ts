@@ -14,6 +14,8 @@ export type Main = {
   /** The main loop's last answered request: time to its first piece of response. Null until one is
    *  measured, absent in older state; a `tokPerS` kept by 0.5.0 and earlier is ignored. */
   speed?: { ttftMs: number } | null
+  /** The `advisorModel` setting, read at session start and at each turn's end; null when none is set. */
+  advisorModel?: string | null
 }
 
 /** The main conversation's prompt cache: `session.measure`'s `promptCache` and each main-loop response's usage. */

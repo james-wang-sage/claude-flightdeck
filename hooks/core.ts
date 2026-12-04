@@ -26,7 +26,7 @@ export const SCHEMA_VERSION = 2
 
 // ---------------------------------------------------------------- defaults
 
-export const DEFAULT_MAIN: Main = { model: '', effort: '', mode: '', steps: 0, isRunning: false, speed: null }
+export const DEFAULT_MAIN: Main = { model: '', effort: '', mode: '', steps: 0, isRunning: false, speed: null, advisorModel: null }
 export const DEFAULT_CACHE: Cache = {
   isKnown: false,
   expiresAt: null,
@@ -146,13 +146,13 @@ export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => {
   const max = typeof o.maxCards === 'number' ? Math.round(o.maxCards) : 3
   const cols = typeof o.paneColumns === 'number' && Number.isFinite(o.paneColumns) ? Math.round(o.paneColumns) : 66
   return {
-    architect: safeRegExp(str('architectPattern', ''), 'advisor|architect'),
-    architectLabel: str('architectLabel', 'ARCHITECT'),
-    gateLabel: str('gateLabel', 'GATE'),
+    architect: safeRegExp(str('architectPattern', ''), 'Advisor'),
+    architectLabel: str('architectLabel', 'Advisor'),
+    gateLabel: str('gateLabel', 'Gate'),
     panels: panels.length > 0 ? [...new Set(panels)] : [...PANELS],
     motion: str('motion', 'while-active') !== 'off',
     moments: bool('moments', true),
-    matchDescriptions: bool('matchDescriptions', false),
+    matchDescriptions: bool('matchDescriptions', true),
     maxCards: Math.min(6, Math.max(1, max)),
     // The body clamps its drawing at 40 columns, so a narrower dock would only clip it.
     paneColumns: Math.max(40, cols),
@@ -213,6 +213,7 @@ export const SVG_COLORS = { running: '#3b82f6', done: '#16a34a', failed: '#dc262
 export const prettyModel = (id: string) => {
   if (!id) return '—'
   const cap = (f: string) => f.charAt(0).toUpperCase() + f.slice(1)
+  if (/^[a-z]+$/i.test(id)) return cap(id.toLowerCase()) // an alias: `fable` → `Fable`
   const big = /\[1m\]|-1m\b/i.test(id) ? ' 1M' : ''
   const now = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?![\d])/i.exec(id)
   if (now?.[1] && !/^\d/.test(now[1])) return `${cap(now[1].toLowerCase())} ${now[2]}${now[3] ? `.${now[3]}` : ''}${big}`

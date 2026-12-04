@@ -1,6 +1,6 @@
 {
   "name": "flightdeck",
-  "version": "0.6.2-jw.6",
+  "version": "0.6.2-jw.7",
   "description": "Flightdeck: a live agent dashboard for Claude Code. Main model vitals, an on-call architect, every permission check, subagent cards and swimlanes, a turn receipt and a session log, all from real session events",
   "author": {
     "name": "Stephen Casella",
@@ -25,19 +25,19 @@
       "title": "Architect pattern",
       "description": "Regular expression (case-insensitive) for the agent types and server tools that count as the on-call architect, e.g. advisor|architect|reviewer",
       "type": "string",
-      "default": "advisor|architect"
+      "default": "Advisor"
     },
     "architectLabel": {
       "title": "Architect label",
       "description": "Name shown for the architect role",
       "type": "string",
-      "default": "ARCHITECT"
+      "default": "Advisor"
     },
     "gateLabel": {
       "title": "Gate label",
       "description": "Name shown for the permission panel",
       "type": "string",
-      "default": "GATE"
+      "default": "Gate"
     },
     "panels": {
       "title": "Panels",
@@ -65,7 +65,7 @@
       "title": "Match agent descriptions",
       "description": "Also count an agent type as the architect when its description (not just its name) matches the pattern",
       "type": "boolean",
-      "default": false
+      "default": true
     },
     "maxCards": {
       "title": "Cards before swimlanes",

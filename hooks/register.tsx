@@ -255,6 +255,19 @@ async function costNow($: EngineInterface): Promise<number | null> {
   return u?.cost?.usd ?? null
 }
 
+/** The advisor's model as the settings name it (`advisorModel`), so the title row shows it before any consult.
+ *  `$.settings` is newer than the oldest engine's types; there the read fails and nothing is shown. */
+async function readAdvisorModel($: EngineInterface) {
+  const v = await ($ as unknown as { settings: { read: (a: { key: string }) => Promise<unknown> } }).settings
+    .read({ key: 'advisorModel' })
+    .catch(() => undefined)
+  const advisorModel = typeof v === 'string' && v !== '' ? v : null
+  await update($, main, m => {
+    const x = normalize(DEFAULT_MAIN, m)
+    return x.advisorModel === advisorModel ? x : { ...x, advisorModel }
+  })
+}
+
 async function noteMode($: EngineInterface, mode: string | undefined) {
   if (mode) await update($, main, m => (normalize(DEFAULT_MAIN, m).mode === mode ? normalize(DEFAULT_MAIN, m) : { ...normalize(DEFAULT_MAIN, m), mode }))
 }
@@ -278,6 +291,7 @@ export const register: Register = (on, options) => {
       argumentHint: '[open|close|reset|layout auto|compact|wide|mini]',
     })
     await migrate($)
+    await readAdvisorModel($)
     // A host without usage (headless, an SDK host, a session not yet bound) just starts without it.
     const u = await $.session.usage().catch(() => null)
     // A resumed session has a fill to draw already: its compaction window is read now, not at its first
@@ -646,6 +660,7 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    await readAdvisorModel($) // a setting changed mid-session shows from the next turn's end
     const done = await next(e)
     const id = e.agentId
     const now = await $.clock.now()
@@ -873,16 +888,18 @@ export const register: Register = (on, options) => {
     // What the row cannot hold wraps under it, never cut.
     const mainState = m.isRunning ? '● working' : '○ idle'
     const lastArch = a.consults[a.consults.length - 1]
-    const archLabel = cfg.architectLabel.toLowerCase()
-    const archPiece: Piece | null = !showArchitect
+    const archLabel = cfg.architectLabel
+    // The advisor's model shows from the start, before any consult; its consults join it once there are some.
+    const archModel = m.advisorModel ? ` ${prettyModel(m.advisorModel)}` : ''
+    const archPiece: Piece | null = !showArchitect && !archModel
       ? null
       : {
           lead: 1,
           spans: [
             {
               text: advising
-                ? `◆ ${archLabel} advising`
-                : `◇ ${archLabel} ×${a.consults.length}${lastArch ? ` · ${fmtDuration(now - (lastArch.endAt ?? lastArch.at))} ago` : ''}`,
+                ? `◆ ${archLabel}${archModel} advising`
+                : `◇ ${archLabel}${archModel}${a.consults.length > 0 ? ` ×${a.consults.length}` : ''}${lastArch ? ` · ${fmtDuration(now - (lastArch.endAt ?? lastArch.at))} ago` : ''}`,
               color: C.arch,
             },
           ],
