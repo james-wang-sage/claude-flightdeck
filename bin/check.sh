@@ -46,8 +46,9 @@ types=.claude-plugin/types
 rm -rf "$types"
 conf=$(mktemp -d)
 printf '{"hasCompletedOnboarding":true,"theme":"dark","projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$(pwd -P)" > "$conf/.claude.json"
-(sleep 120 | CLAUDE_CONFIG_DIR="$conf" TERM=xterm-256color script -q /dev/null "$claude" --plugin-dir . > /dev/null 2>&1) &
-disown $! # no job notice when it is stopped
+(sleep 120 | CLAUDE_CONFIG_DIR="$conf" TERM=xterm-256color script -q /dev/null "$claude" --plugin-dir . > /dev/null 2>&1) 2> /dev/null &
+bg=$!
+disown "$bg" # no job notice when it is stopped
 for _ in $(seq 90); do
   [ -f "$types/tsconfig.json" ] && [ -f "$types/claude-code/index.d.ts" ] \
     && [ -f "$types/claude-code-tools/index.d.ts" ] && [ -f "$types/claude-code-mcp/index.d.ts" ] && break
@@ -55,7 +56,7 @@ for _ in $(seq 90); do
 done
 sleep 1
 pkill -f "$cache/$types_version/node_modules" 2> /dev/null || true # only the engine this script started
-pkill -f "sleep 120" -P $$ 2> /dev/null || true
+pkill -P "$bg" 2> /dev/null || true # its sleep and script
 rm -rf "$conf"
 [ -f "$types/claude-code/index.d.ts" ] || { echo "check: Claude Code $types_version wrote no types" >&2; exit 1; }
 npx -y -p "typescript@$ts_version" tsc -p .
