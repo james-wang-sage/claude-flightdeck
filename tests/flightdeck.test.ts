@@ -1584,19 +1584,21 @@ test("Claude Code's status line hides while the pane is drawn, and comes back on
   }
 })
 
-test('every tool call is logged: the ordinary ones dim, edits plain, failures in the warning colour', async ($, on) => {
+test('every tool call is logged: a run of ordinary ones folds into one dim counted line, edits plain, failures in the warning colour', async ($, on) => {
   engine(on)
   on('tool.call', (_$, e) => (String((e as { command?: unknown }).command ?? '').includes('fail') ? { result: {}, text: 'no', isError: true } : { result: {}, text: 'ok' }))
   await $.turn.start({ text: 'go', turnId: 'T9' })
   await $.tool.call({ tool: 'Bash', command: 'gh run list' } as never)
   await $.tool.call({ tool: 'Read', file_path: '/repo/hooks/core.ts' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'git status' } as never)
   await $.tool.call({ tool: 'Edit', file_path: '/repo/hooks/register.tsx', old_string: 'a', new_string: 'b' } as never)
   await $.tool.call({ tool: 'Bash', command: 'make fail' } as never)
+  await $.tool.call({ tool: 'mcp__srv__ctx_execute', code: 'x' } as never)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   const colorOf = async (re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.props.color
-  const dim = await colorOf(/^Bash → gh run list$/)
+  const dim = await colorOf(/^Bash ×2 · Read ×1$/)
   expect(dim).toBeDefined()
-  expect(await colorOf(/^Read → hooks\/core\.ts$/)).toBe(dim)
+  expect(await colorOf(/^ctx_execute ×1$/)).toBe(dim) // a new run after the failure: a line of its own
   const edit = await colorOf(/^Edit → hooks\/register\.tsx$/)
   expect(edit).toBeDefined()
   expect(edit).not.toBe(dim)

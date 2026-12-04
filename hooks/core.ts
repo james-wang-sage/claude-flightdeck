@@ -96,6 +96,15 @@ export const normalizeCard = (stored: unknown): AgentCard =>
     stored,
   )
 
+/** Successive ordinary calls share one log line, counted by tool (an MCP tool by its last name): `Bash ×9 · Read ×2`. */
+export const tallyTools = (tally: string, call: string): string => {
+  const name = (call.split(' → ')[0] ?? call).split('__').pop() ?? call
+  const counts = new Map<string, number>()
+  for (const t of tally.matchAll(/(\S+) ×(\d+)/g)) counts.set(t[1] ?? '', Number(t[2]))
+  counts.set(name, (counts.get(name) ?? 0) + 1)
+  return [...counts].map(([k, n]) => `${k} ×${n}`).join(' · ')
+}
+
 export const normalizeLog = (stored: unknown): LogLine[] =>
   listOf<Record<string, unknown>>(stored).map(l => ({
     at: typeof l.at === 'number' ? l.at : 0,

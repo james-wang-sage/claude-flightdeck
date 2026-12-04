@@ -71,6 +71,7 @@ import {
   SVG_COLORS,
   parseConfig,
   prettyModel,
+  tallyTools,
   promptLine,
   handbackOf,
   adviceLine,
@@ -163,9 +164,24 @@ async function migrate($: EngineInterface) {
   await update($, meta, () => ({ schemaVersion: SCHEMA_VERSION }))
 }
 
+// The log keeps LOG_KEEP lines; the pane shows the newest, or `logBack` lines further back once the
+// person scrolls it (the pane itself fits its seat, so a scroll over it moves the log instead).
+const LOG_KEEP = 200
+let logBack = 0
+let isLogScrollable = false
+
 async function say($: EngineInterface, who: string, text: string, kind: LogLine['kind'] = 'info', agentId: string | null = null) {
   const line: LogLine = { at: await $.clock.now(), who, text, kind, agentId }
-  await update($, log, list => [...normalizeLog(list), line].slice(-60))
+  let isMerged = false
+  await update($, log, list => {
+    const all = normalizeLog(list)
+    const last = all[all.length - 1]
+    if (kind !== 'tool') return [...all, line].slice(-LOG_KEEP)
+    isMerged = last?.kind === 'tool' && last.who === who && last.agentId === agentId
+    const tally = tallyTools(isMerged && last ? last.text : '', text)
+    return isMerged ? [...all.slice(0, -1), { ...line, text: tally }] : [...all, { ...line, text: tally }].slice(-LOG_KEEP)
+  })
+  if (logBack > 0 && !isMerged) logBack = Math.min(LOG_KEEP - 1, logBack + 1) // a new line leaves the scrolled view where it was
 }
 
 async function refreshStatus($: EngineInterface, cfg: Config) {
@@ -226,6 +242,7 @@ async function openPane($: EngineInterface, cfg: Config) {
 }
 
 async function resetAll($: EngineInterface) {
+  logBack = 0
   await update($, main, m => ({ ...DEFAULT_MAIN, model: normalize(DEFAULT_MAIN, m).model, mode: normalize(DEFAULT_MAIN, m).mode }))
   await update($, architect, () => DEFAULT_ARCHITECT)
   await update($, gate, () => DEFAULT_GATE)
@@ -585,7 +602,8 @@ export const register: Register = (on, options) => {
           .map(c => (c.id === id ? noteTool(c, { tool: e.tool, text, isError: hasFailed || ran.deny !== undefined }) : c)),
       )
     }
-    // Every call is logged: refusals and errors in the warning colour, edits plain, the rest dim.
+    // Every call is logged: refusals and errors in the warning colour, edits plain, the rest dim and folded
+    // into one counted line per run of them, so they never push the prompts out.
     if (ran.deny !== undefined) await say($, await whoIs($, e.agentId), `${text}  denied`, 'error', e.agentId ?? null)
     else if (hasFailed) await say($, await whoIs($, e.agentId), `${text}  ✗`, 'error', e.agentId ?? null)
     else await say($, await whoIs($, e.agentId), text, isEdit ? 'info' : 'tool', e.agentId ?? null)
@@ -738,6 +756,21 @@ export const register: Register = (on, options) => {
     $.ui.invalidate('ui.render')
     return opened
   })
+  // `ui.scroll` is newer than the oldest engine's types: registered through a cast, never raised there.
+  type ScrollEvent = { component: string; requestId: string; offset: number; by: number }
+  ;(on as unknown as (event: string, hook: ($: EngineInterface, e: ScrollEvent, next: (e: ScrollEvent) => Promise<unknown>) => Promise<unknown>) => void)(
+    'ui.scroll',
+    async ($, e, next) => {
+      if (e.component !== 'Pane' || e.requestId !== PANE || !isLogScrollable) return next(e)
+      const n = (await getLog($)).length
+      const back = Math.max(0, Math.min(Math.max(0, n - 1), logBack - e.by))
+      if (back !== logBack) {
+        logBack = back
+        $.ui.invalidate('ui.render')
+      }
+      return next({ ...e, offset: e.offset - e.by }) // the pane stays put
+    },
+  )
   on('ui.close', async ($, e, next) => {
     const closed = await next(e)
     $.ui.invalidate('ui.render')
@@ -1343,7 +1376,16 @@ export const register: Register = (on, options) => {
     // the other panels leave (flex), newest line at the bottom, so it follows every size change.
     // Elsewhere (inline frame fits the tree, desktop) keep the row estimate.
     const fillRows = e.surface === 'terminal' && e.props.placement !== 'inline' ? e.props.scroll?.bodyRows : undefined
-    const shownLines = (viewed ? lines.filter(l => l.agentId === viewed) : lines).slice(fillRows ? -60 : -nLog)
+    isLogScrollable = Boolean(fillRows)
+    const allShown = viewed ? lines.filter(l => l.agentId === viewed) : lines
+    const back = fillRows ? Math.min(logBack, Math.max(0, allShown.length - 1)) : 0
+    const shownLines = allShown.slice(0, allShown.length - back).slice(fillRows ? -LOG_KEEP : -nLog)
+    // A one-column scrollbar beside the rows that show (nLog, the estimate of them), drawn once the log
+    // holds more than shows: its thumb covers the share in view, measured back from the newest line.
+    const hasBar = Boolean(fillRows) && allShown.length > nLog
+    const thumbFrom = Math.floor((back / allShown.length) * nLog)
+    const thumbTo = Math.max(thumbFrom + 1, Math.ceil(((back + nLog) / allShown.length) * nLog))
+    const barOf = (fromBottom: number) => (fromBottom >= thumbFrom && fromBottom < thumbTo ? '┃' : '│')
     const colorOf = (l: LogLine) =>
       l.kind === 'error' ? C.warn : l.kind === 'consult' ? C.arch : l.who === 'main' ? C.main : l.who === 'gate' ? C.gate : l.who === 'you' ? C.text : C.agent
     // Below 40 columns a line keeps its minute, not its second, and a shorter name.
@@ -1351,13 +1393,14 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} width={w} {...(fillRows ? { flexGrow: 1 } : {})}>
         <Text dimColor wrap="truncate">
           {viewed ? 'session log · this agent' : 'session log'}
+          {back > 0 ? ` · ↑${back}` : ''}
         </Text>
         {shownLines.length === 0 ? <Text color={C.faint}>nothing yet</Text> : null}
         <Box
           flexDirection="column"
           {...(fillRows ? { flexGrow: 1, height: 0, minHeight: 4, overflow: 'hidden' as const, justifyContent: 'flex-end' as const } : {})}
         >
-        {shownLines.map(l => (
+        {shownLines.map((l, i) => (
           <Box flexShrink={0}>
             <Box width={w < 40 ? 6 : 9} flexShrink={0}>
               <Text color={C.faint}>{w < 40 ? fmtClock(l.at).slice(0, 5) : fmtClock(l.at)}</Text>
@@ -1370,6 +1413,8 @@ export const register: Register = (on, options) => {
             <Text color={l.kind === 'error' ? C.warn : l.kind === 'tool' ? C.dim : C.text} wrap="truncate">
               {l.text}
             </Text>
+            {hasBar ? <Box flexGrow={1} /> : null}
+            {hasBar ? <Text color={C.faint}>{barOf(shownLines.length - 1 - i)}</Text> : null}
           </Box>
         ))}
         </Box>
