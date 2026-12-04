@@ -1195,8 +1195,9 @@ export const register: Register = (on, options) => {
 
     // ---- gate
     const s = gateSummary(g)
-    // Under mono the verdicts are three greys apart (pending the lightest, the classifier's bulk the darkest) and a denial red.
-    const V = cfg.palette === 'mono' ? { rule: '#9c9c9c', cleared: '#606060', ask: '#c8c8c8', deny: A.warn } : { rule: C.gate, cleared: C.cleared, ask: C.amber, deny: C.warn }
+    // Under mono the verdicts are three greys apart (pending the lightest, the classifier's bulk the darkest); a denial
+    // is the pane's grey, its ✗ telling it apart: nothing to act on, so nothing to light.
+    const V = cfg.palette === 'mono' ? { rule: '#9c9c9c', cleared: '#606060', ask: '#c8c8c8', deny: C.dim } : { rule: C.gate, cleared: C.cleared, ask: C.amber, deny: C.warn }
     const verdictColor = (c: Check) => V[c.verdict]
     const checkMark = (c: Check) => (
       <Text color={verdictColor(c)} dimColor={c.inSubagent}>
