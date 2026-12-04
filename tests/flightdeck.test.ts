@@ -214,6 +214,7 @@ test('config is read leniently: bad values fall back to defaults', () => {
   const d = parseConfig({})
   expect([d.maxCards, d.paneColumns, d.layout, d.motion, d.moments, d.panels.length]).toEqual([3, 66, 'auto', true, true, 7])
   expect(d.architect.test('fable-advisor:fable-advisor')).toBe(true)
+  expect(d.statusLine).toBe(false) // off unless turned on
   const c = parseConfig({ architectPattern: '([', maxCards: 99, layout: 'diagonal', panels: 'log, gate ,nope,gate', motion: 'off' })
   expect(c.architect.test('advisor')).toBe(true) // invalid regex → default
   expect([c.maxCards, c.layout, c.motion]).toEqual([6, 'auto', false])
@@ -229,7 +230,7 @@ test('state saved under an older shape still reads', () => {
   expect(normalizeCard({ id: 'a', status: 'done' }).tools).toEqual([])
 })
 
-test('layout math: lanes share one axis, the log gets 4-8 rows, the legend never wraps', () => {
+test('layout math: lanes share one axis, the log gets 4-60 rows, the legend never wraps', () => {
   const cards = [
     { ...normalizeCard({}), id: 'a', spawnedAt: 1000, endedAt: 1050 },
     { ...normalizeCard({}), id: 'b', spawnedAt: 1050, endedAt: null },
@@ -238,7 +239,7 @@ test('layout math: lanes share one axis, the log gets 4-8 rows, the legend never
   expect(a).toEqual({ id: 'a', before: 0, bar: 10, after: 10 })
   expect(b?.before).toBe(10)
   expect((b?.before ?? 0) + (b?.bar ?? 0) + (b?.after ?? 0)).toBe(20)
-  expect([logRows(10, 40), logRows(50, 40), logRows(200, 40)]).toEqual([4, 7, 8])
+  expect([logRows(10, 40), logRows(50, 40), logRows(200, 40)]).toEqual([4, 7, 60])
   expect(fitLegend([{ label: 'main' }, { label: 'agents' }, { label: 'architect' }], 20).map(x => x.label)).toEqual(['main', 'agents'])
   expect([marksIn(64, true), marksIn(64, false), marksIn(6, false)]).toEqual([64, 42, 4])
   expect(limitLabel('five_hour')).toBe('5h')
@@ -406,7 +407,7 @@ test('cards fit 20 columns and a gap each, between one and the limit', () => {
 })
 
 // #32: the receipt sat flush against swimlanes, or against an expanded card, with no connector between.
-test('the panel below the agents gets a connector unless the cards end on their merge rail', async ($, on) => {
+test('no connector row between panels: not below the agents, an expanded card or the swimlanes', async ($, on) => {
   engine(on)
   let n = 0
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: `gp${++n}` }))
@@ -415,11 +416,11 @@ test('the panel below the agents gets a connector unless the cards end on their 
   await $.agent.spawn(spawn('Explore', 'Map the call sites'))
 
   const cardsUi = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await cardsUi.find({ key: 'merge' })).toBeDefined()
-  expect(await cardsUi.find({ key: 'link-receipt' })).toBeUndefined() // the merge rail leads on
+  expect(await cardsUi.find({ key: 'merge' })).toBeUndefined() // the merge rail is a connector too
+  expect(await cardsUi.find({ key: 'link-receipt' })).toBeUndefined()
   await cardsUi.press({ key: 'card-gp1' })
   expect(await cardsUi.find({ text: /^Write the parser tests$/ })).toBeDefined() // expanded below the cards
-  expect(await cardsUi.find({ key: 'link-receipt' })).toBeDefined()
+  expect(await cardsUi.find({ key: 'link-receipt' })).toBeUndefined()
   await cardsUi.press({ key: 'card-gp1' })
   expect(await cardsUi.find({ key: 'link-receipt' })).toBeUndefined()
   await cardsUi.unmount()
@@ -429,7 +430,7 @@ test('the panel below the agents gets a connector unless the cards end on their 
   for (const cols of [40, 64, 120]) {
     const lanesUi = await $.ui.mount({ ...pane(cols), surface: 'terminal' })
     expect(await lanesUi.find({ text: /━/ })).toBeDefined() // swimlanes
-    expect(await lanesUi.find({ key: 'link-receipt' })).toBeDefined()
+    expect(await lanesUi.find({ key: 'link-receipt' })).toBeUndefined()
     await lanesUi.unmount()
   }
 })
@@ -774,18 +775,18 @@ test('the docked pane asks for the width set in paneColumns', { options: { paneC
   expect(asked).toEqual([46])
 })
 
-test('the context gauge measures against a compaction window set below the model window', () => {
+test('the context gauge measures against the full model window, whatever compaction window is set', () => {
   const u = { ...DEFAULT_USAGE, tokens: 200_000, window: 1_000_000, compactWindow: 400_000 }
-  // From the real reading, not the model's percentage: 200k of 400k.
-  expect(contextFill(u)).toEqual({ pct: 50, window: 400_000 })
-  expect(contextFill({ ...u, tokens: 100_000 })).toEqual({ pct: 25, window: 400_000 })
-  // None set, or not below the model's window: the model's window.
+  // From the real reading: 200k of the model's million, not of the 400k compaction window.
+  expect(contextFill(u)).toEqual({ pct: 20, window: 1_000_000 })
+  expect(contextFill({ ...u, tokens: 100_000 })).toEqual({ pct: 10, window: 1_000_000 })
+  // None set, or not below the model's window: the same.
   expect(contextFill({ ...u, compactWindow: null })).toEqual({ pct: 20, window: 1_000_000 })
   expect(contextFill({ ...u, compactWindow: 1_000_000 })).toEqual({ pct: 20, window: 1_000_000 })
   expect(contextFill({ ...u, compactWindow: 1_500_000 })).toEqual({ pct: 20, window: 1_000_000 })
   expect(contextFill({ ...u, compactWindow: 0 })).toEqual({ pct: 20, window: 1_000_000 })
   // No reading yet, no gauge; and none from a window not yet known.
-  expect(contextFill({ ...u, tokens: null })).toEqual({ pct: null, window: 400_000 })
+  expect(contextFill({ ...u, tokens: null })).toEqual({ pct: null, window: 1_000_000 })
   expect(contextFill(DEFAULT_USAGE)).toEqual({ pct: null, window: 0 })
   expect(contextFill({ ...DEFAULT_USAGE, tokens: 5 }).pct).toBeNull()
 })
@@ -816,7 +817,7 @@ const compactHost = (on: On, o: { window: () => number; compact: number | null; 
   return asked
 }
 
-test('the gauge, status and inline summary measure against the compaction window, read once per model window', async ($, on) => {
+test('the gauge, status and inline summary measure against the full model window; the compaction window is still read once per model window', { options: { statusLine: true } }, async ($, on) => {
   mock.clock(on)
   let status: string | undefined
   on('ui.status', (_$, e) => {
@@ -833,24 +834,23 @@ test('the gauge, status and inline summary measure against the compaction window
   await measure(200_000)
   // Three measurements, one summary breakdown: never `full`, which would send token-count requests.
   expect(asked.filter(Boolean)).toEqual(['summary'])
-  expect(status).toBe('ctx 50%') // not the host's 20% of a million
+  expect(status).toBe('ctx 20%') // 200k of a million, not 50% of the compaction window
   for (const cols of [40, 64, 120]) {
     const ui = await $.ui.mount({ ...pane(cols), surface: 'terminal' })
-    expect(await ui.find({ text: /200k\/400k/ })).toBeDefined()
-    expect(await ui.find({ text: / 50%/ })).toBeDefined()
-    expect(await ui.find({ text: /1\.0M/ })).toBeUndefined()
+    expect(await ui.find({ text: /200k\/1\.0M/ })).toBeDefined()
+    expect(await ui.find({ text: / 20%/ })).toBeDefined()
     await ui.unmount()
     const mini = await $.ui.mount({ ...pane(cols), props: { ...pane(cols).props, placement: 'inline' as const }, surface: 'terminal' })
-    expect(await mini.find({ text: / 50%/ })).toBeDefined()
+    expect(await mini.find({ text: / 20%/ })).toBeDefined()
     await mini.unmount()
   }
-  // Past 80% of the compaction window the gauge warns, though the model's window has room.
-  await measure(340_000)
+  // Past 80% of the model's window the gauge warns.
+  await measure(850_000)
   const warn = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect((await warn.find({ type: 'Text', text: /^▰+$/ }))?.props.color).toBe('error')
   expect(await warn.find({ text: / 85%/ })).toBeDefined()
   await warn.unmount()
-  // A model with a smaller window: read again, and a compaction window above it no longer counts.
+  // A model with a smaller window: the compaction window is read again, the gauge follows the new window.
   window = 200_000
   await measure(100_000)
   expect(asked.filter(Boolean)).toEqual(['summary', 'summary'])
@@ -894,16 +894,16 @@ test('a resumed session reads its compaction window at start, and /clear leaves 
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   expect(asked).toEqual([undefined, 'summary'])
   const resumed = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await resumed.find({ text: /200k\/400k/ })).toBeDefined()
-  expect(await resumed.find({ text: / 50%/ })).toBeDefined()
+  expect(await resumed.find({ text: /200k\/1\.0M/ })).toBeDefined()
+  expect(await resumed.find({ text: / 20%/ })).toBeDefined()
   await resumed.unmount()
   // The gauge waits for the next measurement after a /clear; the compaction window is not asked again.
   await $.session.end({ reason: 'clear', sessionId: 's' } as never)
   await $.session.measure({ context: { window: 1_000_000, tokens: 100_000, percent: 10 }, rateLimits: [], changed: ['context'] })
   expect(asked).toEqual([undefined, 'summary'])
   const cleared = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await cleared.find({ text: /100k\/400k/ })).toBeDefined()
-  expect(await cleared.find({ text: / 25%/ })).toBeDefined()
+  expect(await cleared.find({ text: /100k\/1\.0M/ })).toBeDefined()
+  expect(await cleared.find({ text: / 10%/ })).toBeDefined()
   await cleared.unmount()
 })
 
@@ -927,8 +927,8 @@ test('a compaction-window read that fails is asked again at the next measurement
   await measure(300_000)
   expect(reads).toBe(2) // the failed read once more, then not again
   const read = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await read.find({ text: /300k\/400k/ })).toBeDefined()
-  expect(await read.find({ text: / 75%/ })).toBeDefined()
+  expect(await read.find({ text: /300k\/1\.0M/ })).toBeDefined()
+  expect(await read.find({ text: / 30%/ })).toBeDefined()
   await read.unmount()
 })
 
@@ -1110,8 +1110,8 @@ test('switching to another model with the same window reads its compaction windo
   await measure(360_000)
   expect(reads).toBe(2)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await ui.find({ text: /360k\/700k/ })).toBeDefined()
-  expect(await ui.find({ text: / 51%/ })).toBeDefined()
+  expect(await ui.find({ text: /360k\/1\.0M/ })).toBeDefined()
+  expect(await ui.find({ text: / 36%/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1402,39 +1402,15 @@ const kitHasMono = async ($: Parameters<TestBody>[0]): Promise<boolean> => {
   }
 }
 
-test('a running connector keeps its length every frame: one face, clipped at its width, the dot still moving', { plugins: [monoProbe] }, async ($, on) => {
+test('a running turn draws no connector on either surface', async ($, on) => {
   engine(on)
-  // The monospaced face where the engine running the tests has it; before 2.1.299 an engine of that age, and none.
-  let hasMono = false
-  engineAt(on, () => (hasMono ? '2.1.309' : '2.1.295'))
   on('tool.check', () => ({ decision: 'allow' }))
-  hasMono = await kitHasMono($)
   await $.tool.check({ tool: 'Read', input: { file_path: '/a' }, tool_use_id: 'r1' })
-  await $.turn.start({ text: 'go', turnId: 'R1' }) // a turn running: the connectors animate
+  await $.turn.start({ text: 'go', turnId: 'R1' })
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...pane(64), surface })
-    expect((await ui.find({ key: 'link-gate' }))?.type).toBe('Client')
-    const heads = new Set<number>()
-    for (let frame = 0; frame < 30; frame += 1) {
-      const tree = (await ui.drawn({ in: 'link-gate' })) as Drawn
-      const texts: Drawn[] = []
-      const walk = (n: unknown) => {
-        if (!isDrawn(n)) return
-        if (n.type === 'Text') texts.push(n)
-        else (n.children ?? []).forEach(walk)
-      }
-      walk(tree)
-      const line = texts.map(textOf).join('')
-      // The box is the line's width and clips; its text is that width and four spare cells, every frame.
-      expect([tree.type, tree.props?.width, tree.props?.overflow]).toEqual(['Box', 64, 'hidden'])
-      expect(cellsOf(line)).toBe(64 + 4)
-      expect(texts.every(t => t.props?.mono === (hasMono ? true : undefined))).toBe(true)
-      expect(/^[─●•┬┴]+$/.test(line)).toBe(true)
-      const head = [...line].slice(0, 64).indexOf('●')
-      if (head >= 0) heads.add(head)
-      await ui.advance(110)
-    }
-    expect(heads.size > 5).toBe(true) // the dot travels along the line
+    expect(await ui.find({ key: 'link-gate' })).toBeUndefined()
+    expect(await ui.find({ key: 'link-receipt' })).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -1494,28 +1470,25 @@ const facesAt = async ($: Parameters<TestBody>[0], on: On, version: string | nul
 }
 
 // #28: on 2.1.295 the pane went empty at the first prompt, when the first connector was drawn with `mono`.
-test('on an engine before 2.1.299 nothing asks for the monospaced face, and the connectors still run', async ($, on) => {
+test('on an engine before 2.1.299 nothing asks for the monospaced face, and no connector is drawn', async ($, on) => {
   const { named, lines } = await facesAt($, on, '2.1.295')
   expect(named).toEqual([])
-  // Both connectors, on both surfaces, every frame: still animated, still clipped at 64 from 68 cells.
-  expect(lines.length).toBe(2 * 2 * 3)
-  expect(lines.every(l => cellsOf(l) === 64 + 4 && /^[─●•┬┴]+$/.test(l))).toBe(true)
-  expect(lines.some(l => /[●•]/.test(l))).toBe(true)
+  expect(lines).toEqual([])
 })
 
 test('an engine that will not say its version gets no monospaced face either', async ($, on) => {
   expect((await facesAt($, on, null)).named).toEqual([])
 })
 
-test('with motion off, the still connector is drawn without the face before 2.1.299', { options: { motion: 'off' } }, async ($, on) => {
+test('with motion off, nothing is drawn with the face before 2.1.299, and no connector', { options: { motion: 'off' } }, async ($, on) => {
   const { named, lines } = await facesAt($, on, '2.1.295')
   expect(named).toEqual([])
-  expect(lines.length).toBe(2 * 2 * 3)
+  expect(lines).toEqual([])
 })
 
-test('with motion off, the still connector keeps the face from 2.1.299', { plugins: [monoProbe], options: { motion: 'off' } }, async ($, on) => {
-  // An engine running the tests that predates the face refuses it: there, one of that age, and no face.
-  const { named, lines, hasMono } = await facesAt($, on, kit => (kit ? '2.1.299' : '2.1.295'))
-  expect(lines.length).toBe(2 * 2 * 3)
-  expect(named.length).toBe(hasMono ? lines.length : 0)
+test('with motion off, no connector is drawn from 2.1.299 either', { plugins: [monoProbe], options: { motion: 'off' } }, async ($, on) => {
+  // An engine running the tests that predates the face refuses it: there, one of that age.
+  const { named, lines } = await facesAt($, on, kit => (kit ? '2.1.299' : '2.1.295'))
+  expect(lines).toEqual([])
+  expect(named).toEqual([]) // only the connectors asked for the face
 })
