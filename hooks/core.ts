@@ -454,18 +454,22 @@ export const limitOf = (r: { kind: string; percentUsed: number; resetsAt?: strin
   return { kind: r.kind, pct: r.percentUsed, resetsAt: Number.isFinite(at) ? at : null }
 }
 
-/** A rate-limit window's length by its kind; null when unknown. */
-const limitSpanOf = (kind: string) => (kind.startsWith('seven_day') ? 7 * 86_400_000 : kind.startsWith('five_hour') ? 5 * 3_600_000 : null)
+/** A rate-limit window's length and its budget steps by its kind (a week in 7 days, 5 h in 5 hours); null when unknown. */
+const limitSpanOf = (kind: string) =>
+  kind.startsWith('seven_day') ? { span: 7 * 86_400_000, steps: 7 } : kind.startsWith('five_hour') ? { span: 5 * 3_600_000, steps: 5 } : null
 
 /**
- * How a window's use stands against its time: `alert` once the share used passes the share of the
- * window gone, `warn` from 90% of it. Without a reset time or a known length: 80% and 90% used.
+ * How a window's use stands against its budget so far, a step a day (1/7 of a week by the end of the
+ * day it is in, so the first day allows 1/7): `alert` past it, `warn` from 90% of it. Without a reset
+ * time or a known length: 80% and 90% used.
  */
 export const limitLevel = (l: { kind: string; pct: number; resetsAt?: number | null }, now: number): 'ok' | 'warn' | 'alert' => {
-  const span = limitSpanOf(l.kind)
-  if (span === null || l.resetsAt === null || l.resetsAt === undefined) return l.pct >= 90 ? 'alert' : l.pct >= 80 ? 'warn' : 'ok'
-  const gone = Math.min(100, Math.max(0, (100 * (span - (l.resetsAt - now))) / span))
-  return l.pct > gone ? 'alert' : l.pct >= 0.9 * gone ? 'warn' : 'ok'
+  const w = limitSpanOf(l.kind)
+  if (w === null || l.resetsAt === null || l.resetsAt === undefined) return l.pct >= 90 ? 'alert' : l.pct >= 80 ? 'warn' : 'ok'
+  const step = w.span / w.steps
+  const stepsIn = Math.min(w.steps, Math.max(1, Math.floor((w.span - (l.resetsAt - now)) / step) + 1))
+  const budget = (100 * stepsIn) / w.steps
+  return l.pct > budget ? 'alert' : l.pct >= 0.9 * budget ? 'warn' : 'ok'
 }
 
 /** Time left until a window resets, its two largest units: `25m`, `3h10m`, `4d2h`; empty when unknown or past. */

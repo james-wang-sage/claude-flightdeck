@@ -1858,11 +1858,14 @@ test('the agents panel hides 5 s after the last agent ends', async ($, on) => {
   expect([atEnd, at4s, await shown()]).toEqual([true, true, false])
 })
 
-test('a weekly window is red once its use outruns the share of the week gone, amber from 90% of it', () => {
-  const week = 7 * 86_400_000
+test('a weekly window is red past its budget so far, 1/7 a day counted to the end of the day, amber from 90% of it', () => {
+  const day = 86_400_000
   const now = 1_000_000_000
-  const half = { kind: 'seven_day', resetsAt: now + week / 2 } // half the week gone
-  expect([40, 45, 50, 51].map(pct => limitLevel({ ...half, pct }, now))).toEqual(['ok', 'warn', 'warn', 'alert'])
+  const at = (gone: number, pct: number) => limitLevel({ kind: 'seven_day', pct, resetsAt: now + 7 * day - gone }, now)
+  // Two hours in: the first day's 1/7 (14.3%), so 2% used is fine.
+  expect([2, 12, 13, 14, 15].map(pct => at(2 * 3_600_000, pct))).toEqual(['ok', 'ok', 'warn', 'warn', 'alert'])
+  // 3.5 days in: the fourth day, 4/7 (57.1%).
+  expect([51, 52, 57, 58].map(pct => at(3.5 * day, pct))).toEqual(['ok', 'warn', 'warn', 'alert'])
   expect(limitLevel({ kind: 'seven_day', pct: 85, resetsAt: null }, now)).toBe('warn') // no reset: 80% / 90%
 })
 
