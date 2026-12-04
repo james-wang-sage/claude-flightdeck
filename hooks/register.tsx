@@ -1193,8 +1193,9 @@ export const register: Register = (on, options) => {
 
     // ---- gate
     const s = gateSummary(g)
-    const verdictColor = (c: Check) =>
-      c.verdict === 'rule' ? C.gate : c.verdict === 'cleared' ? C.cleared : c.verdict === 'ask' ? C.amber : C.warn
+    // Under mono the verdicts are three greys apart (pending the lightest, the classifier's bulk the darkest) and a denial red.
+    const V = cfg.palette === 'mono' ? { rule: '#9c9c9c', cleared: '#606060', ask: '#c8c8c8', deny: A.warn } : { rule: C.gate, cleared: C.cleared, ask: C.amber, deny: C.warn }
+    const verdictColor = (c: Check) => V[c.verdict]
     const checkMark = (c: Check) => (
       <Text color={verdictColor(c)} dimColor={c.inSubagent}>
         {c.verdict === 'deny' ? '✗' : '■'}
@@ -1205,10 +1206,10 @@ export const register: Register = (on, options) => {
       const open = v.gateOpen
       // The totals in words where they all fit, in numbers alone where they don't: the colours say which is which.
       const totalsOf = (isShort: boolean): Piece[] => [
-        { spans: [{ text: '■', color: C.gate }, { text: isShort ? ` ${s.rule}` : ` ${s.rule} allowed`, dim: true }] },
-        { spans: [{ text: '■', color: C.cleared }, { text: isShort ? ` ${s.cleared}` : ` ${s.cleared} ${decider}`, dim: true }] },
-        ...(s.ask > 0 ? [{ spans: [{ text: isShort ? `■ ${s.ask}` : `■ ${s.ask} pending`, color: C.amber }] }] : []),
-        { spans: [{ text: isShort ? `✗ ${s.deny}` : `✗ ${s.deny} denied`, color: s.deny > 0 ? C.warn : C.dim }] },
+        { spans: [{ text: '■', color: V.rule }, { text: isShort ? ` ${s.rule}` : ` ${s.rule} allowed`, dim: true }] },
+        { spans: [{ text: '■', color: V.cleared }, { text: isShort ? ` ${s.cleared}` : ` ${s.cleared} ${decider}`, dim: true }] },
+        ...(s.ask > 0 ? [{ spans: [{ text: isShort ? `■ ${s.ask}` : `■ ${s.ask} pending`, color: V.ask }] }] : []),
+        { spans: [{ text: isShort ? `✗ ${s.deny}` : `✗ ${s.deny} denied`, color: s.deny > 0 ? V.deny : C.dim }] },
       ]
       const words = totalsOf(false)
       const isShort = piecesThatFit(words.map(p => ({ width: widthOf(p) })), w - 4, 2) < words.length
