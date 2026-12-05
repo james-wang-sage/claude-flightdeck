@@ -18,6 +18,8 @@ git fetch -q origin
 [ "$(git rev-list --count HEAD..origin/main)" = 0 ] || { echo "ship: origin/main has commits this branch lacks: merge them first" >&2; exit 1; }
 current=$(python3 -I -c 'import json;print(json.load(open(".claude-plugin/plugin.json"))["version"])')
 [ "$current" != "$version" ] || { echo "ship: already at $version; an unchanged version does not update" >&2; exit 1; }
+# Until the commit, a failure puts the manifest back (index and file), so a rerun can use the same version.
+trap 'git restore --staged --worktree "$manifest"' EXIT
 sed -i.bak "s/\"version\": \"$current\"/\"version\": \"$version\"/" "$manifest" && rm -f "$manifest.bak"
 git add "$manifest"
 
@@ -25,6 +27,7 @@ git add "$manifest"
 # hook then finds this tree checked and skips it.
 bin/check.sh
 git commit -q -F "$msg"
+trap - EXIT
 git push -q origin HEAD:main
 sha=$(git rev-parse HEAD)
 echo "== pushed ${sha:0:7}; waiting for CI"

@@ -9,6 +9,11 @@ set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 # A tree that passed is recorded, so the pre-push run after ship.sh's own skips the same tree.
 stamp="$(git rev-parse --absolute-git-dir)/flightdeck-checked"
+# Unstaged and untracked files are left out of the check: name them, so a pass is not read as covering them.
+if [ $# -eq 0 ]; then
+  left=$(git ls-files -m -o --exclude-standard)
+  [ -z "$left" ] || printf 'check: not checked, unstaged (git add them first):\n%s\n' "$left" >&2
+fi
 if [ $# -ge 1 ]; then hash=$(git rev-parse "$1^{tree}"); else hash=$(git write-tree); fi
 if [ "$(cat "$stamp" 2> /dev/null)" = "$hash" ]; then echo "== tree $hash checked already"; exit 0; fi
 tree=$(mktemp -d)
