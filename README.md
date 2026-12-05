@@ -88,7 +88,7 @@ Each log line names who it is about, in a column as wide as the longest fixed na
 | `gate` | `denied by rule · …` | a permission rule refuses a call |
 | `main` | `context compacted`, and the main model's tool calls | a compaction; any call |
 
-A tool call is one line when it is an edit, fails (`✗`, warning colour) or is refused (`denied`); successive ordinary calls share one dim line counted by tool (`Bash ×9 · Read ×2`). A session that runs no subagent, no background task and no consult shows only `you` and `main`.
+A tool call is one line when it is an edit, fails (`✗`; in colour except under `mono`) or is refused (`denied`); successive ordinary calls share one dim line counted by tool (`Bash ×9 · Read ×2`). A session that runs no subagent, no background task and no consult shows only `you` and `main`.
 
 Connectors animate only while work flows: a turn is running, an agent is running, or a consult is open. Panels with nothing to show take no room, so a session without subagents shows just the main box and the log.
 
@@ -99,7 +99,8 @@ Under `mono`, the default, brightness says how much a thing asks of you:
 - **Grey** is the resting state: everything you need not act on, the pane's frames, labels and figures.
 - **Near-white** asks for a glance: your own messages in the session log, and a clock still running.
 - **Colour** asks for more: green while the main loop is working; amber, then red, for a context near its
-  compaction or a rate-limit window ahead of its budget; red for an error in the session log.
+  compaction or a rate-limit window ahead of its budget. An error in the session log stays grey, marked
+  `✗`: the main loop works around a failure itself, so there is nothing for you to do.
 
 A mark that only tells one item from another (the advisor moment that fired, a gate verdict) uses a
 shape or a shade of grey, never white or colour.
@@ -174,7 +175,7 @@ In `/config`, or under `pluginConfigs[<id>].options` in your user `settings.json
 | `paneColumns` | `66` | columns the docked pane asks for, 40 or more. Claude Code caps the dock at 45% of the terminal, and a width you dragged it to, in this session or an earlier one, wins. The wide layout starts at 110, so it needs a terminal of about 245 columns, or `layout: wide` |
 | `motion` | `while-active` | `off` keeps connectors still |
 | `moments` | `true` | show the inferred consult moments |
-| `palette` | `mono` | `mono` draws the pane in the theme's grey, your own lines in the session log near-white, a log error and a nearly full context or week in colour; `theme` colours each panel from your theme; `pastel` uses fixed colours tuned for dark terminals |
+| `palette` | `mono` | `mono` draws the pane in the theme's grey, your own lines in the session log near-white, a log error grey with its `✗`, a nearly full context or week in colour; `theme` colours each panel from your theme; `pastel` uses fixed colours tuned for dark terminals |
 | `openOnStart` | `true` | ask to open the pane when a session starts |
 | `statusLine` | `false` | context, running agents, consults and denials in the status line |
 

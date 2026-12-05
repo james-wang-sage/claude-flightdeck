@@ -228,7 +228,7 @@ export type Colors = Record<'main' | 'agent' | 'gate' | 'cleared' | 'arch' | 'am
 /**
  * `theme` names the person's own theme colours (they follow light, dark and colour-blind themes);
  * `pastel` is fixed hex tuned for dark terminals; `mono` draws everything in the theme's grey,
- * your own lines in the session log near-white (`YOU_MONO`), its errors in the theme's error colour.
+ * your own lines in the session log near-white (`YOU_MONO`), its errors in the log's grey, marked ✗.
  */
 /** Your lines in the session log under mono: near-white, a step below the theme's pure white text. */
 export const YOU_MONO = '#f2f2f2'

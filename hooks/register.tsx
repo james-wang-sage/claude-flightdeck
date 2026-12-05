@@ -400,9 +400,9 @@ async function noteMode($: EngineInterface, mode: string | undefined) {
 export const register: Register = (on, options) => {
   const cfg = parseConfig(options)
   const C = PALETTES[cfg.palette]
-  // Under mono the session log is monochrome too, but for its errors: the one colour left in the pane.
-  // Under mono the log's other lines sit a step below the pane's grey, so your own stand out.
-  const LC = cfg.palette === 'mono' ? { ...PALETTES.mono, ...LOG_MONO, warn: PALETTES.theme.warn } : C
+  // Under mono the session log is monochrome, errors included: the main loop works around a failure
+  // itself, so its ✗ marks it and nothing lights. The lines sit a step below the pane's grey, so your own stand out.
+  const LC = cfg.palette === 'mono' ? { ...PALETTES.mono, ...LOG_MONO, warn: LOG_MONO.text } : C
   const YOU = cfg.palette === 'mono' ? YOU_MONO : C.text
   // Warnings keep their colours under mono too: they light only when something nears its limit.
   const A = cfg.palette === 'mono' ? PALETTES.theme : C
@@ -730,9 +730,9 @@ export const register: Register = (on, options) => {
     }
     // Every call is logged: refusals and errors in the warning colour, edits plain, the rest dim and folded
     // into one counted line per run of them, so they never push the prompts out.
-    // A refusal is nothing to act on: marked ✗, in the line's own colour.
-    if (ran.deny !== undefined) await say($, await whoIs($, e.agentId), `✗ ${text}`, 'info', e.agentId ?? null)
-    else if (hasFailed) await say($, await whoIs($, e.agentId), `${text}  ✗`, 'error', e.agentId ?? null)
+    // A refusal is nothing to act on: marked ✗ and `denied`, so it reads apart from a failure, whose ✗ is drawn with the line.
+    if (ran.deny !== undefined) await say($, await whoIs($, e.agentId), `✗ ${text} · denied`, 'info', e.agentId ?? null)
+    else if (hasFailed) await say($, await whoIs($, e.agentId), text, 'error', e.agentId ?? null)
     else await say($, await whoIs($, e.agentId), text, isEdit ? 'info' : 'tool', e.agentId ?? null)
     if (isSettled || !didRun) await refreshStatus($, cfg)
     return ran
@@ -1608,7 +1608,7 @@ export const register: Register = (on, options) => {
     const thumbFrom = Math.floor((back / allShown.length) * nLog)
     const thumbTo = Math.max(thumbFrom + 1, Math.ceil(((back + nLog) / allShown.length) * nLog))
     const barOf = (fromBottom: number) => (fromBottom >= thumbFrom && fromBottom < thumbTo ? '┃' : '│')
-    // Under mono a line is one grey (its time, its author, its text), but yours, and an error's red.
+    // Under mono a line is one grey (its time, its author, its text), but yours.
     const isMono = cfg.palette === 'mono'
     const colorOf = (l: LogLine) =>
       l.kind === 'error' ? LC.warn : l.kind === 'consult' ? LC.arch : l.who === 'main' ? LC.main : l.who === 'gate' ? LC.gate : l.who === 'you' ? YOU : LC.agent
@@ -1635,7 +1635,7 @@ export const register: Register = (on, options) => {
               </Text>
             </Box>
             <Text color={l.kind === 'error' ? LC.warn : l.who === 'you' ? YOU : l.kind === 'tool' && !isMono ? LC.dim : LC.text} wrap="truncate">
-              {l.text}
+              {l.kind === 'error' ? `✗ ${l.text}` : l.text}
             </Text>
             {hasBar ? <Box flexGrow={1} /> : null}
             {hasBar ? <Text color={C.faint}>{barOf(shownLines.length - 1 - i)}</Text> : null}

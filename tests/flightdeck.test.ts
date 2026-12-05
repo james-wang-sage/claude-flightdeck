@@ -1614,7 +1614,7 @@ test('every tool call is logged: a run of ordinary ones folds into one dim count
   const edit = await colorOf(/^Edit → hooks\/register\.tsx$/)
   expect(edit).toBeDefined()
   expect(edit).not.toBe(dim)
-  const failed = await colorOf(/^Bash → make fail {2}✗$/)
+  const failed = await colorOf(/^✗ Bash → make fail$/)
   expect(failed).toBeDefined()
   expect([dim, edit]).not.toContain(failed)
   await ui.unmount()
@@ -1694,7 +1694,7 @@ test('background shells and monitors show in their panel until their notice ends
   await $.tool.call({ tool: 'TaskStop', task_id: 'm1' } as never)
   const done = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect(await done.find({ type: 'Text', text: /^background · 0 running$/ })).toBeDefined() // the last just ended
-  expect(await done.find({ type: 'Text', text: /^Watch CI · stopped · 5s · 1 events$/ })).toBeDefined()
+  expect(await done.find({ type: 'Text', text: /^✗ Watch CI · stopped · 5s · 1 events$/ })).toBeDefined()
   await done.unmount()
   await clock.advance(6000)
   const later = await $.ui.mount({ ...pane(64), surface: 'terminal' })
@@ -1709,14 +1709,14 @@ test('background shells and monitors show in their panel until their notice ends
   await again.unmount()
 })
 
-test('mono, the default, draws the pane and the log in grey, your lines near-white and a log error in colour', async ($, on) => {
+test('mono, the default, draws the pane and the log in grey, your lines near-white, a log error grey with its ✗', async ($, on) => {
   engine(on)
   on('tool.call', () => ({ result: {}, text: 'no', isError: true }))
   await $.turn.start({ text: 'go', turnId: 'M1' })
   await $.tool.call({ tool: 'Bash', command: 'make' } as never)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /· main$/ }))?.props.color).toBe('inactive')
-  expect((await ui.find({ type: 'Text', text: /^Bash → make {2}✗$/ }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: /^✗ Bash → make$/ }))?.props.color).toBe('#7c7c7c') // nothing to act on: the main loop works around it
   expect((await ui.find({ type: 'Text', text: /^go$/ }))?.props.color).toBe('#f2f2f2') // your prompt's line
   expect((await ui.find({ type: 'Text', text: /^you$/ }))?.props.color).toBe('#f2f2f2')
   await ui.unmount()
@@ -1763,7 +1763,8 @@ test('a background task logs its end once when TaskStop and its notice both arri
   await $.turn.start({ text: notice('e1'), turnId: 'R2' })
   await $.tool.call({ tool: 'Bash', command: 'early', description: 'Early bird', run_in_background: true } as never)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect((await ui.findAll({ type: 'Text', text: /^Race me · / })).length).toBe(1)
+  const raced = await ui.findAll({ type: 'Text', text: /^✗ Race me · / }) // a failure of any kind: ✗ first, grey under mono
+  expect(raced.map(t => t.props.color)).toEqual(['#7c7c7c'])
   expect(await ui.find({ type: 'Text', text: /^Early bird$/ })).toBeUndefined()
   await ui.unmount()
 })
@@ -1774,7 +1775,7 @@ test('under mono a log line is one grey but yours; a refusal is marked ✗ in it
   await $.turn.start({ text: 'hello there', turnId: 'G1' })
   await $.tool.call({ tool: 'Bash', command: 'rm -rf build' } as never)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  const denied = await ui.find({ type: 'Text', text: /^✗ Bash → rm -rf build$/ })
+  const denied = await ui.find({ type: 'Text', text: /^✗ Bash → rm -rf build · denied$/ })
   const mainWho = await ui.find({ type: 'Text', text: /^main$/ })
   expect([denied?.props.color, mainWho?.props.color, mainWho?.props.bold]).toEqual(['#7c7c7c', '#7c7c7c', false])
   expect((await ui.find({ type: 'Text', text: /^hello there$/ }))?.props.color).toBe('#f2f2f2')
