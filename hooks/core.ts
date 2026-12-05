@@ -760,25 +760,12 @@ export const fmtMissCause = (c: string) => c.replace(/_changed$/, '').replace(/_
 /** How many log lines fit: what the other panels leave, never fewer than 4 nor more than the 60 kept. */
 export const logRows = (bodyRows: number, used: number) => Math.max(4, Math.min(60, bodyRows - used - 3))
 
-/** Legend items that fit on one row of `width` cells, in order; the rest are dropped. */
-export const fitLegend = <T extends { label: string }>(items: T[], width: number) => {
-  const out: T[] = []
-  let used = 0
-  for (const it of items) {
-    const w = it.label.length + 4
-    if (used + w > width) break
-    out.push(it)
-    used += w
-  }
-  return out
-}
-
 /** The cells a string takes in a terminal: one per character. */
 export const cellWidth = (s: string) => [...s].length
 
 /**
  * How many pieces of a line fit in `room` cells, in order from the start: each piece is `lead` extra cells
- * then `width`, and pieces sit `gap` cells apart. The rest are left out, as the legend's items are.
+ * then `width`, and pieces sit `gap` cells apart. The rest are left out.
  */
 export const piecesThatFit = (pieces: readonly { width: number; lead?: number }[], room: number, gap: number) => {
   let used = 0

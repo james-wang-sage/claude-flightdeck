@@ -37,7 +37,6 @@ import {
   redact,
   stripControl,
   endConsult,
-  fitLegend,
   fmtClock,
   fmtDuration,
   fmtTimer,
@@ -1019,8 +1018,8 @@ export const register: Register = (on, options) => {
       </Box>
     )
     // A terminal's border row stands apart from the text above it; a graphical surface draws the
-    // border flush against it, so the legend keeps one row of air there.
-    const legendGap = isTerminal ? 0 : 1
+    // border flush against it, so the header keeps one row of air there.
+    const headerGap = isTerminal ? 0 : 1
 
     // A line of coloured pieces, drawn as a row of boxes the way the log draws its lines. A Text nesting
     // coloured Texts truncates as one line in a terminal, but the desktop app wraps each nested piece on its
@@ -1587,8 +1586,8 @@ export const register: Register = (on, options) => {
     )
 
     // ---- log: whatever rows the other panels leave, 4 to 60
-    // The legend's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 2 + legendGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (!agentsShown ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (agentsShown ? 2 : 0) + (panels.includes('background') && bgShown ? 3 + Math.min(5, bgList.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    // The header's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
+    const used = 1 + headerGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (!agentsShown ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (agentsShown ? 2 : 0) + (panels.includes('background') && bgShown ? 3 + Math.min(5, bgList.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
@@ -1797,16 +1796,6 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const legend = fitLegend(
-      [
-        { label: 'main', color: C.main },
-        { label: 'agents', color: C.agent },
-        { label: cfg.gateLabel.toLowerCase(), color: C.gate },
-        ...(showArchitect ? [{ label: cfg.architectLabel.toLowerCase(), color: C.arch }] : []),
-      ],
-      W,
-    )
-
     const grow = fillRows ? { flexGrow: 1 } : {}
     const body = isWide ? (
       <Box flexDirection="column" {...grow}>
@@ -1848,16 +1837,7 @@ export const register: Register = (on, options) => {
           1,
           'center',
         )}
-        <Box key="legend" justifyContent="center" columnGap={2} marginBottom={legendGap}>
-          {legend.map(l => (
-            <Box flexShrink={0}>
-              <Text>
-                <Text color={l.color}>■</Text>
-                <Text dimColor>{` ${l.label}`}</Text>
-              </Text>
-            </Box>
-          ))}
-        </Box>
+        <Box key="header-gap" marginBottom={headerGap} />
         {body}
         {svgLanes}
       </Box>

@@ -26,7 +26,6 @@ import {
   contextFill,
   describeInput,
   endConsult,
-  fitLegend,
   fmtResetIn,
   fmtSpeed,
   gateSummary,
@@ -240,7 +239,7 @@ test('state saved under an older shape still reads', () => {
   expect(normalizeCard({ id: 'a', status: 'done' }).tools).toEqual([])
 })
 
-test('layout math: lanes share one axis, the log gets 4-60 rows, the legend never wraps', () => {
+test('layout math: lanes share one axis, the log gets 4-60 rows', () => {
   const cards = [
     { ...normalizeCard({}), id: 'a', spawnedAt: 1000, endedAt: 1050 },
     { ...normalizeCard({}), id: 'b', spawnedAt: 1050, endedAt: null },
@@ -250,7 +249,6 @@ test('layout math: lanes share one axis, the log gets 4-60 rows, the legend neve
   expect(b?.before).toBe(10)
   expect((b?.before ?? 0) + (b?.bar ?? 0) + (b?.after ?? 0)).toBe(20)
   expect([logRows(10, 40), logRows(50, 40), logRows(200, 40)]).toEqual([4, 7, 60])
-  expect(fitLegend([{ label: 'main' }, { label: 'agents' }, { label: 'architect' }], 20).map(x => x.label)).toEqual(['main', 'agents'])
   expect([marksIn(64, true), marksIn(64, false), marksIn(6, false)]).toEqual([64, 42, 4])
   expect(limitLabel('five_hour')).toBe('5h')
   expect(prettyModel('claude-opus-5-5[1m]')).toBe('Opus 5.5 1M')
@@ -558,11 +556,10 @@ test('a consult whose start and result share one row closes, and its review flag
   await ui.unmount()
 })
 
-test('with no architect anywhere, the panel, legend entry and status field stay hidden', async ($, on) => {
+test('with no architect anywhere, the panel and status field stay hidden', async ($, on) => {
   engine(on)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
   expect(await ui.find({ text: /ARCHITECT/ })).toBeUndefined()
-  expect(await ui.find({ text: /^ architect$/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -717,7 +714,7 @@ test('on a graphical surface, rows of marks hold fewer marks, keep the newest an
       expect(strip?.text.endsWith('✗')).toBe(true)
       expect((await ui.find({ type: 'Text', text: /^●$/ }))?.props.wrap).toBe('truncate-start')
       expect((await ui.find({ type: 'Text', text: /^[─━◆]+$/ }))?.props.wrap).toBe('truncate-middle')
-      expect((await ui.find({ key: 'legend' }))?.props.marginBottom).toBe(surface === 'terminal' ? 0 : 1)
+      expect((await ui.find({ key: 'header-gap' }))?.props.marginBottom).toBe(surface === 'terminal' ? 0 : 1)
       await ui.unmount()
     }
   }
