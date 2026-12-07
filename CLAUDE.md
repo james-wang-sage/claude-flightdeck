@@ -1,0 +1,1 @@
+Before changing what the pane draws or what the mod asks of Claude Code, read `CONTRIBUTING.md`: its API reference line says where Claude Code's own types live. To ship, see the README's "This fork" block.

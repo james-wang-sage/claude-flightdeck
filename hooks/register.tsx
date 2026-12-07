@@ -254,8 +254,7 @@ async function isArchitectType($: EngineInterface, cfg: Config, type: string) {
 async function openPane($: EngineInterface, cfg: Config) {
   // columns apply when docked beside the transcript, rows when seated inline above the prompt.
   // transparent: left out, the host paints its own grey under the pane, hiding a translucent terminal.
-  // shortcut: cast because the 2.1.309 types tsc checks against predate backgroundColor; drop it when ci.yml's types leg moves past it.
-  return $.ui.open({ id: PANE, title: TITLE, columns: cfg.paneColumns, rows: 8, ...({ backgroundColor: 'transparent' } as {}) })
+  return $.ui.open({ id: PANE, title: TITLE, columns: cfg.paneColumns, rows: 8, backgroundColor: 'transparent' })
 }
 
 // ---------------------------------------------------------------- background shells and monitors

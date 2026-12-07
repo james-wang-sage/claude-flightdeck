@@ -45,7 +45,7 @@ What the test kit (`claude-code/testing`) does not show at first sight:
 - **Every hook is registered before the test first calls `$`.** A later `on(...)` throws; to vary a result, branch inside the handler registered at the start (on the command, the id).
 - **A live clock is an `els.Client` element, not a Text.** `find({ text })` misses it: find it by its key and read `props.props.color`.
 - **The default palette is `mono`**, and it gives uncoloured text `color: 'inactive'`. A test of a colour sets `{ options: { palette: 'theme' } }` or expects the mono grey.
-- **The API reference** is the `plugin-authoring` skill's `types/claude-code.d.ts`, under `/private/tmp/claude-<uid>/bundled-skills/<version>/*/plugin-authoring/` while a session runs.
+- **The API reference** is `.claude-plugin/types/claude-code/index.d.ts`, written by `bin/check.sh` (or by Claude Code loading the mod) for the `ci.yml` types engine; the `plugin-authoring` skill's `types/claude-code.d.ts`, under `/private/tmp/claude-<uid>/bundled-skills/<version>/*/plugin-authoring/`, is the running Claude Code's. Grep it before assuming what the host draws or accepts: left out, a pane's `backgroundColor` is the host's grey, not the terminal's.
 
 ## Ground rules
 
