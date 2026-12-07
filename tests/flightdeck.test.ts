@@ -1514,6 +1514,9 @@ test('the prompt cache keeps each reading as reported and sums each response int
   expect(read).toEqual({ ...DEFAULT_CACHE, isKnown: true, expiresAt: 5000, ttl: '1h', missCauses: ['tools_changed'], recacheTokens: 150_000 })
   expect(cacheFromReading(read, undefined)).toBe(read) // no reading: unchanged
   expect(cacheFromReading(read, { ttl: '5m' })).toMatchObject({ expiresAt: null, missCauses: [], recacheTokens: null })
+  // A guess at the server is left out, so a miss with only that cause draws no note.
+  expect(cacheFromReading(read, { ttl: '1h', lastMissCauses: ['likely_server_side'] }).missCauses).toEqual([])
+  expect(cacheFromReading(read, { ttl: '1h', lastMissCauses: ['tools_changed', 'likely_server_side'] }).missCauses).toEqual(['tools_changed'])
   const one = cacheAfterStep(DEFAULT_CACHE, { input_tokens: 10, cache_read_input_tokens: 900, cache_creation_input_tokens: 90 })
   const two = cacheAfterStep(one, { input_tokens: 0, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0 })
   expect(two.last).toEqual({ read: 1000, write: 0, fresh: 0 })

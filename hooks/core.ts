@@ -730,13 +730,23 @@ export const cardsFit = (width: number, maxCards: number) => Math.max(1, Math.mi
 
 // ---------------------------------------------------------------- prompt cache
 
-/** A `promptCache` reading kept as reported; none leaves the cache as it was. */
+/** Miss causes the pane leaves out: a guess at the server, which the person cannot act on. */
+const HIDDEN_MISS_CAUSES = new Set(['likely_server_side'])
+
+/** A `promptCache` reading kept as reported, less the hidden miss causes; none leaves the cache as it was. */
 export const cacheFromReading = (
   c: Cache,
   p: { expiresAt?: number; ttl: '5m' | '1h'; lastMissCauses?: readonly string[]; recacheTokens?: number } | undefined,
 ): Cache =>
   p
-    ? { ...c, isKnown: true, expiresAt: p.expiresAt ?? null, ttl: p.ttl, missCauses: [...(p.lastMissCauses ?? [])], recacheTokens: p.recacheTokens ?? null }
+    ? {
+        ...c,
+        isKnown: true,
+        expiresAt: p.expiresAt ?? null,
+        ttl: p.ttl,
+        missCauses: (p.lastMissCauses ?? []).filter((m) => !HIDDEN_MISS_CAUSES.has(m)),
+        recacheTokens: p.recacheTokens ?? null,
+      }
     : c
 
 /** One main-loop response's input added in: what it read from the cache, wrote to it, and sent uncached. */
