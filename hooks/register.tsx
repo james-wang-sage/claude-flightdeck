@@ -1817,7 +1817,7 @@ export const register: Register = (on, options) => {
 
     return (
       // A dock showed one blank row under the tree at bodyRows: its body holds one more than bodyRows says.
-      <Box flexDirection="column" width={W} {...(fillRows ? { minHeight: fillRows + (e.props.placement === 'dock' ? DOCK_SPARE_ROWS : 0) } : {})}>
+      <Box flexDirection="column" backgroundColor="black" width={W} {...(fillRows ? { minHeight: fillRows + (e.props.placement === 'dock' ? DOCK_SPARE_ROWS : 0) } : {})}>
         {/* Below 40 columns the frame's own title names the pane, so the header starts at the model. */}
         {line(
           [
@@ -1846,7 +1846,7 @@ export const register: Register = (on, options) => {
     // Without this a failed draw leaves the engine's empty pane.
     const { Box, Text } = $.ui.resolve(e)
     return (
-      <Box flexDirection="column" width={Math.max(20, e.props.bodyColumns)}>
+      <Box flexDirection="column" backgroundColor="black" width={Math.max(20, e.props.bodyColumns)}>
         <Text bold color={C.text}>FLIGHTDECK</Text>
         <Text color={C.warn} wrap="wrap">{`draw failed (${next.error.kind}): ${next.error.message ?? 'no message'}`}</Text>
       </Box>
