@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/scasella/claude-flightdeck)](https://github.com/scasella/claude-flightdeck/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Claude Code 2.1.289+](https://img.shields.io/badge/Claude%20Code-2.1.289%2B%20mod-d97757.svg)](https://claude.com/blog/claude-code-mods)
+[![Claude Code 2.1.339+](https://img.shields.io/badge/Claude%20Code-2.1.339%2B%20mod-d97757.svg)](https://claude.com/blog/claude-code-mods)
 [![Listed on statuslin.es](https://img.shields.io/badge/listed%20on-statuslin.es-c96442)](https://statuslin.es/mods/flightdeck)
 
 > **This fork** (`james-wang-sage/claude-flightdeck`) carries local changes on top of upstream `scasella/claude-flightdeck`: mid-turn messages in the session log, a full-height log pane, no connectors between panels, no legend row under the header, the last request's ttft on the usage line, a prompt-cache panel above the log, swimlanes capped at five, the advisor's model and consults on the main box's title row, Advisor/Gate labels by default, Claude Code's status line hidden while the pane is drawn, every tool call in the session log (a run of ordinary ones folded into one counted line), 200 log lines that scroll inside the pane, slash commands and task notices named in the log, a background panel for shells and monitors, the weekly window aligned under the context gauge with the cost after it, agents always as one row each (no cards, no `maxCards`), and the status line off by default. The ctx gauge, and the status line when turned on, measure context against the model's full window (1M on Opus 5.5), never the smaller auto-compact window that `used_percentage` uses: 267k of context reads 27%, not 67%. The personal status line `~/.claude/statusline-command.sh` uses the same measure, so the two agree. See the commits after `626cc0b`.
@@ -25,7 +25,7 @@
 
 ## Install
 
-Inside Claude Code (2.1.289 or later):
+Inside Claude Code (2.1.339 or later):
 
 ```
 /plugin marketplace add scasella/claude-flightdeck
@@ -183,7 +183,7 @@ In `/config`, or under `pluginConfigs[<id>].options` in your user `settings.json
 ## Troubleshooting
 
 **The pane doesn't appear.**
-- Check `claude --version` is 2.1.289 or later, then run `/reload-plugins` and `/flightdeck`. On an older version the transcript says `flightdeck: hooks module did not load: …`.
+- Check `claude --version` is 2.1.339 or later, then run `/reload-plugins` and `/flightdeck`. On an older version the transcript says `flightdeck: hooks module did not load: …`.
 - Below 144 columns, Claude Code won't seat a pane nobody asked for; `/flightdeck` opens it at any width.
 - Look in the transcript for a dim line starting `flightdeck:`. It names the hook that failed or the reason the pane was refused. Please [open an issue](https://github.com/scasella/claude-flightdeck/issues) with it.
 - If the pane shows only `draw failed (…)`, its drawing hook threw; include that line in the issue too.
@@ -230,7 +230,7 @@ claude plugin test .
 npx -p typescript tsc -p .       # after the first load, which writes .claude-plugin/types/
 ```
 
-`bin/check.sh` runs validate and the tests on every engine of the `ci.yml` matrix (2.1.289, the oldest Claude Code this supports, and the current pin), then `tsc` against the types of its `types: true` engine. It checks the git index, not the working tree: stage first. `git config core.hooksPath .githooks` runs it before each push. A change that needs a newer Claude Code raises the floor here and in `ci.yml` together. `bin/ship.sh <version> <msg-file>` releases.
+`bin/check.sh` runs validate and the tests on the Claude Code pinned in `ci.yml` (2.1.339, the only version this supports), then `tsc` against its types. It checks the git index, not the working tree: stage first. `git config core.hooksPath .githooks` runs it before each push. A change that needs a newer Claude Code moves the pin here and in `ci.yml` together. `bin/ship.sh <version> <msg-file>` releases.
 
 **The API reference** is `.claude-plugin/types/claude-code/index.d.ts`, written when Claude Code loads the mod; the running Claude Code's own copy is the `plugin-authoring` skill's `types/claude-code.d.ts`, under `/private/tmp/claude-<uid>/bundled-skills/<version>/*/plugin-authoring/`. Grep it before assuming what the host draws or accepts: left out, a pane's `backgroundColor` is the host's grey, not the terminal's.
 
@@ -242,7 +242,6 @@ What the test kit (`claude-code/testing`) does not show at first sight:
 - **`ui.drawn()` is the element tree, not text.** Assert with `ui.find` / `ui.findAll`.
 - **`find({ text })` matches every element whose text contains the match, the Boxes around a Text included.** Pass `type: 'Text'` when counting or reading a colour, and add no wrapper Box around a log line's Text.
 - **The mock clock starts at 0, and `$.clock` and `$.state` are not there.** Advance with `clock.advance()` from `engine(on)`.
-- **An API newer than the oldest CI engine** (`$.settings`, `ui.panes`, the `StatusLine` site): reach it through a cast, and let its test return early where the engine lacks it.
 - **A test for a fix fails without the fix.** `bin/bites.sh <fixed file>...` runs the tests with those files at HEAD, restores them, and lists what failed.
 - **Every hook is registered before the test first calls `$`.** A later `on(...)` throws; to vary a result, branch inside the handler registered at the start.
 - **A live clock is an `els.Client` element, not a Text.** `find({ text })` misses it: find it by its key and read `props.props.color`.

@@ -28,12 +28,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The oldest Claude Code the README promises (badge, Install, Troubleshooting):
-          # move the two together. Each test draws against its own engine's element
-          # table, so a prop or event newer than this fails here, not in a session (#28).
-          - claude-code: 2.1.289
-          # The newest pinned: it also writes the API types tsc checks against. Pinned on purpose:
-          # move it only when the code needs a newer API or a new engine breaks Flightdeck.
+          # The one Claude Code this supports (README badge, Install, Troubleshooting): move them
+          # together. It also writes the API types tsc checks against. Pinned on purpose: move it
+          # when the code needs a newer API or a new engine breaks Flightdeck.
           - claude-code: 2.1.339
             types: true
     env:
