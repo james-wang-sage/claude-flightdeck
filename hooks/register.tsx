@@ -22,6 +22,9 @@ import {
   piecesThatFit,
   cardTitle,
   afterCompactHooked,
+  afterCompactSeen,
+  compactPoint,
+  withStoredCompactSeen,
   afterCompactRead,
   afterFillRead,
   afterResponse,
@@ -31,7 +34,6 @@ import {
   faultKey,
   forgetCompactRead,
   knowsMono,
-  titleLines,
   consultTimeline,
   describeInput,
   redact,
@@ -48,7 +50,6 @@ import {
   isLoopActive,
   kTokens,
   lanes,
-  cardsFit,
   limitLabel,
   limitOf,
   fmtResetIn,
@@ -370,6 +371,20 @@ async function resetAll($: EngineInterface) {
 async function readCompactWindow($: EngineInterface, window: number) {
   const r = await $.session.usage({ breakdown: 'summary' }).catch(() => null)
   await update($, usage, x => afterCompactRead(normalize(DEFAULT_USAGE, x), window, r?.context.breakdown))
+  const u = await getUsage($)
+  if (r?.context.breakdown && u.compactFor === window) await say($, 'main', compactNote(u))
+}
+
+/** `$.store` key of the compaction points seen, by model window (Usage.compactSeen). */
+const SEEN_KEY = 'compactSeen'
+
+/** Where the warning colours are measured from, and why: the host's report, or a compaction seen below it. */
+const compactNote = (u: Usage) => {
+  const at = compactPoint(u)
+  const reported = u.compactWindow ?? u.window
+  return at < reported
+    ? `ctx compacts at ${kTokens(at)} as seen (host reports ${kTokens(reported)})`
+    : `ctx compacts at ${kTokens(at)} as the host reports`
 }
 
 /** The session's cost read fresh, not from the last measurement: the receipt subtracts two of these. */
@@ -442,6 +457,9 @@ export const register: Register = (on, options) => {
         limits: u.rateLimits.map(limitOf),
       }))
     }
+    // Compaction points seen in earlier sessions; a host without $.store starts without them.
+    const seen = await $.store.get(SEEN_KEY).catch(() => undefined)
+    await update($, usage, x => withStoredCompactSeen(normalize(DEFAULT_USAGE, x), seen))
     if (cfg.openOnStart) void openPane($, cfg).catch(() => undefined)
     await refreshStatus($, cfg)
     const done = await next(e)
@@ -664,6 +682,13 @@ export const register: Register = (on, options) => {
         return { ...u, compactions: u.compactions + 1, lastCompactAt: now }
       })
       await say($, 'main', `context compacted (${e.trigger})`)
+      // Where it really compacts, which the host's reported threshold may not say: kept for later sessions too.
+      if (e.trigger === 'auto' && 'tokensBefore' in done) {
+        await update($, usage, x => afterCompactSeen(normalize(DEFAULT_USAGE, x), done.tokensBefore))
+        const u = await getUsage($)
+        await $.store.set(SEEN_KEY, u.compactSeen).catch(() => undefined)
+        await say($, 'main', compactNote(u))
+      }
     }
     return done
   })
@@ -1305,16 +1330,13 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // ---- agents: cards up to the limit, swimlanes beyond it
+    // ---- agents: one lane a row, the newest five
     const statusColor = (c: AgentCard) => (c.status === 'failed' ? C.warn : c.status === 'done' ? C.gate : C.agent)
     const glyph = (c: AgentCard) => (c.status === 'running' ? '◐' : c.status === 'done' ? '✓' : c.status === 'failed' ? '✗' : '■')
     const expandOnPress = (id: string) => () =>
       update($, view, x => ({ ...normalize(DEFAULT_VIEW, x), expanded: normalize(DEFAULT_VIEW, x).expanded === id ? null : id }))
 
     const agentsPanel = (w: number) => {
-      // Cards need 20 columns each; when the pane can't hold the limit, lanes take over.
-      const fit = cardsFit(w, cfg.maxCards)
-      const useLanes = cards.length > fit
       const isNarrow = w < 40
       const header = (
         <Box justifyContent="space-between" width={w}>
@@ -1323,7 +1345,7 @@ export const register: Register = (on, options) => {
           </Text>
           {cards.length > 0 ? (
             <Box flexShrink={0}>
-              <Text color={C.faint}>{`1-${Math.min(cards.length, useLanes ? 5 : fit)}${isNarrow ? '' : ' expand'}`}</Text>
+              <Text color={C.faint}>{`1-${Math.min(cards.length, 5)}${isNarrow ? '' : ' expand'}`}</Text>
             </Box>
           ) : null}
         </Box>
@@ -1336,103 +1358,38 @@ export const register: Register = (on, options) => {
           </Box>
         )
       }
-      if (useLanes) {
-        const shown = cards.slice(-5) // the newest five lanes
-        // A lane is its glyph, a label, the bar and a clock: below 34 columns the label narrows, below
-        // 36 the bar, so a 24-column pane still holds it. From 40 they are as they always were.
-        const labelW = Math.min(17, Math.max(7, w - 17))
-        const barW = Math.max(4, w - 11 - labelW)
-        const geo = lanes(shown, now, barW)
-        return (
-          <Box flexDirection="column" width={w}>
-            {header}
-            {cards.length > shown.length ? <Text color={C.faint}>{`+${cards.length - shown.length} earlier`}</Text> : null}
-            {shown.map((c, i) => {
-              const gm = geo[i]
-              const isViewed = viewed === c.id
-              return (
-                <Box columnGap={1}>
-                  <Text color={statusColor(c)} bold={isViewed}>
-                    {isViewed ? '▶' : glyph(c)}
-                  </Text>
-                  <Box width={labelW} flexShrink={0}>
-                    <Button key={`card-${c.id}`} plain hotkey={String(i + 1)} label={shorten(cardTitle(c), labelW - 3)} onPress={expandOnPress(c.id)} />
-                  </Box>
-                  <Box flexShrink={0}>
-                    <Text>
-                      <Text color={C.faint}>{'·'.repeat(gm?.before ?? 0)}</Text>
-                      <Text color={statusColor(c)}>{'━'.repeat(gm?.bar ?? 1)}</Text>
-                      <Text color={C.faint}>{'·'.repeat(gm?.after ?? 0)}</Text>
-                    </Text>
-                  </Box>
-                  {clock(`lane-clock-${c.id}`, c.spawnedAt, c.endedAt, C.dim)}
-                </Box>
-              )
-            })}
-          </Box>
-        )
-      }
-      const shown = cards.slice(-fit)
-      const cardW = Math.max(20, Math.floor((w - (shown.length - 1)) / shown.length))
-      const centers = shown.map((_, i) => i * (cardW + 1) + Math.floor(cardW / 2))
+      const shown = cards.slice(-5) // the newest five lanes
+      // A lane is its glyph, a label, the bar and a clock: below 34 columns the label narrows, below
+      // 36 the bar, so a 24-column pane still holds it. From 40 they are as they always were.
+      const labelW = Math.min(17, Math.max(7, w - 17))
+      const barW = Math.max(4, w - 11 - labelW)
+      const geo = lanes(shown, now, barW)
       return (
         <Box flexDirection="column" width={w}>
           {header}
-          {rail('fan-out', running.length > 0, C.agent, w, centers)}
-          <Box columnGap={1}>
-            {shown.map((c, i) => {
-              const isViewed = viewed === c.id
-              const sameModel = !c.model || prettyModel(c.model) === modelName
-              return (
-                <Box
-                  flexDirection="column"
-                  borderStyle={isViewed ? 'double' : 'round'}
-                  borderColor={c.lastStop === 'max_tokens' ? C.warn : C.agent}
-                  borderDimColor={c.status !== 'running' && !isViewed}
-                  width={cardW}
-                  paddingX={1}
-                >
-                  <Button key={`card-${c.id}`} plain hotkey={String(i + 1)} label={titleLines(cardTitle(c), cardW - 7, cardW - 4)[0]} onPress={expandOnPress(c.id)} />
-                  <Text bold color={C.text} wrap="truncate">
-                    {titleLines(cardTitle(c), cardW - 7, cardW - 4)[1]}
-                  </Text>
-                  {(() => {
-                    // Who, what it has used, and how it stands share one line where the card is wide enough.
-                    const room = cardW - 4
-                    const status = cardW >= 26 ? `${glyph(c)} ${c.lastStop === 'max_tokens' ? 'max_tokens' : c.status}` : glyph(c)
-                    const tail: Piece = { lead: 1, spans: [{ text: `${status} ${fmtTimer((c.endedAt ?? now) - c.spawnedAt)}` }] }
-                    const rows = rowsOf(
-                      [
-                        { spans: [{ text: sameModel ? c.type : `${c.type} · ${prettyModel(c.model)}`, color: C.dim }] },
-                        { lead: 1, spans: [{ text: c.steps > 0 ? `ctx ${kTokens(c.ctx)} · out ${kTokens(c.out)} · ${c.steps} st` : 'starting…', dim: true }] },
-                        tail,
-                      ],
-                      room,
-                      2,
-                    )
-                    return rows.map(r => {
-                      const rest = r.filter(x => x !== tail)
-                      if (rest.length === r.length) return line(r, room, 2)
-                      return (
-                        <Box columnGap={2}>
-                          {rest.map(x => (
-                            <Text {...styleOf(x.spans[0] ?? { text: '' })} wrap="truncate">
-                              {x.spans[0]?.text ?? ''}
-                            </Text>
-                          ))}
-                          <Box flexShrink={0} columnGap={1}>
-                            <Text color={c.lastStop === 'max_tokens' ? C.warn : statusColor(c)}>{status}</Text>
-                            {clock(`card-clock-${c.id}`, c.spawnedAt, c.endedAt, C.dim)}
-                          </Box>
-                        </Box>
-                      )
-                    })
-                  })()}
+          {cards.length > shown.length ? <Text color={C.faint}>{`+${cards.length - shown.length} earlier`}</Text> : null}
+          {shown.map((c, i) => {
+            const gm = geo[i]
+            const isViewed = viewed === c.id
+            return (
+              <Box columnGap={1}>
+                <Text color={statusColor(c)} bold={isViewed}>
+                  {isViewed ? '▶' : glyph(c)}
+                </Text>
+                <Box width={labelW} flexShrink={0}>
+                  <Button key={`card-${c.id}`} plain hotkey={String(i + 1)} label={shorten(cardTitle(c), labelW - 3)} onPress={expandOnPress(c.id)} />
                 </Box>
-              )
-            })}
-          </Box>
-          {rail('merge', running.length > 0, C.agent, w, centers, true)}
+                <Box flexShrink={0}>
+                  <Text>
+                    <Text color={C.faint}>{'·'.repeat(gm?.before ?? 0)}</Text>
+                    <Text color={statusColor(c)}>{'━'.repeat(gm?.bar ?? 1)}</Text>
+                    <Text color={C.faint}>{'·'.repeat(gm?.after ?? 0)}</Text>
+                  </Text>
+                </Box>
+                {clock(`lane-clock-${c.id}`, c.spawnedAt, c.endedAt, C.dim)}
+              </Box>
+            )
+          })}
         </Box>
       )
     }
@@ -1444,7 +1401,7 @@ export const register: Register = (on, options) => {
           <Text bold color={C.text} wrap="wrap">
             {expandedCard.description || expandedCard.type}
           </Text>
-          <Text dimColor wrap="truncate">{`${expandedCard.type} · ${prettyModel(expandedCard.model)} · ${expandedCard.status} · ${expandedCard.steps} steps`}</Text>
+          <Text dimColor wrap="truncate">{`${expandedCard.type} · ${prettyModel(expandedCard.model)} · ${expandedCard.status} · ${expandedCard.steps} steps${expandedCard.steps > 0 ? ` · ctx ${kTokens(expandedCard.ctx)} · out ${kTokens(expandedCard.out)}` : ''}`}</Text>
           {expandedCard.tools.length === 0 ? <Text color={C.faint}>no tool calls yet</Text> : null}
           {expandedCard.tools.map(n => (
             <Text color={n.isError ? C.warn : C.text} wrap="truncate">
@@ -1588,7 +1545,7 @@ export const register: Register = (on, options) => {
 
     // ---- log: whatever rows the other panels leave, 4 to 60
     // The header's gap and the gap above the log are a row each; the ttft shares the main box's usage line.
-    const used = 1 + headerGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (!agentsShown ? 0 : cards.length > cfg.maxCards ? 3 + Math.min(5, cards.length) : 8) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (agentsShown ? 2 : 0) + (panels.includes('background') && bgShown ? 3 + Math.min(5, bgList.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
+    const used = 1 + headerGap + 5 + 1 + (showArchitect ? 6 : 0) + (panels.includes('gate') ? 6 + (v.gateOpen ? 5 : 0) : 0) + (!agentsShown ? 0 : 3 + Math.min(5, cards.length)) + (expandedCard ? 8 : 0) + (lp.length ? 3 : 0) + (agentsShown ? 2 : 0) + (panels.includes('background') && bgShown ? 3 + Math.min(5, bgList.length) : 0) + (panels.includes('cache') ? cacheHeight : 0) + 7
     const bodyRows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 40
     const nLog = logRows(bodyRows, used)
     // Docked/full terminal pane: the tree is at least the room's height and the log takes whatever
@@ -1620,9 +1577,11 @@ export const register: Register = (on, options) => {
           {back > 0 ? ` · ↑${back}` : ''}
         </Text>
         {shownLines.length === 0 ? <Text color={C.faint}>nothing yet</Text> : null}
+        {/* At least one row, not four: where the panels above leave less room, fewer log lines show and the
+            box keeps its bottom border, instead of four rows pushing it past the pane. */}
         <Box
           flexDirection="column"
-          {...(fillRows ? { flexGrow: 1, height: 0, minHeight: 4, overflow: 'hidden' as const, justifyContent: 'flex-end' as const } : {})}
+          {...(fillRows ? { flexGrow: 1, height: 0, minHeight: 1, overflow: 'hidden' as const, justifyContent: 'flex-end' as const } : {})}
         >
         {shownLines.map((l, i) => (
           <Box flexShrink={0}>
@@ -1674,17 +1633,12 @@ export const register: Register = (on, options) => {
 
     // Panels with the flow between them; the agents panel draws its own rails.
     const column = (ps: Panel[], w: number) => {
-      // The agents panel only ends in a downward merge rail as stacked cards with none expanded. As
-      // swimlanes, or with a card expanded below them, it ends on a plain box, so the panel after it
-      // needs the same connector every other box gets rather than butting straight against it.
-      // The log's row budget (`used`) has a spare row for lanes; an expanded card's rows are estimated there anyway.
-      const agentsEndsConnected = cards.length <= cardsFit(w, cfg.maxCards) && !expandedCard
       return (
         <Box flexDirection="column" width={w} {...(fillRows && ps.includes('log') ? { flexGrow: 1 } : {})}>
           {ps.map((p, i) => {
             const prev = ps[i - 1]
             const link =
-              i === 0 || p === 'agents' || (prev === 'agents' && agentsEndsConnected) || p === 'loops' || prev === 'loops' || p === 'background' || prev === 'background'
+              i === 0 || p === 'agents' || p === 'loops' || prev === 'loops' || p === 'background' || prev === 'background'
                 ? null
                 : rail(`link-${p}`, p === 'architect' ? advising : m.isRunning, p === 'architect' ? C.arch : C.main, w)
             return (

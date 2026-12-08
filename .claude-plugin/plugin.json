@@ -73,12 +73,6 @@
       "type": "boolean",
       "default": true
     },
-    "maxCards": {
-      "title": "Cards before swimlanes",
-      "description": "Agent cards drawn side by side; more agents than this switch to swimlanes (1-6)",
-      "type": "number",
-      "default": 3
-    },
     "paneColumns": {
       "title": "Pane width",
       "description": "Columns the pane asks for when docked beside a fullscreen transcript, 40 or more. Claude Code caps the dock at 45% of the terminal, and a width you dragged it to wins.",

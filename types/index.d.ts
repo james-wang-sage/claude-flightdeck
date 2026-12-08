@@ -46,6 +46,9 @@ export type Usage = {
   compactFor: number
   /** Reads for this model window that came back with no breakdown or failed; it stops asking at 3. */
   compactMisses: number
+  /** Where an auto-compaction was seen to run (its `tokensBefore`), by model window; kept across sessions in `$.store`.
+   *  The host's reported threshold can sit far above it (2.1.339: 967K reported, compacting at 365K). */
+  compactSeen: Record<string, number>
   costUsd: number | null
   /** `resetsAt`: when the window resets, in ms since the epoch; null when the API gave no time,
    *  absent in state saved before it was kept. */

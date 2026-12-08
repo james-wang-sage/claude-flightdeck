@@ -1,1 +1,1 @@
-Before changing what the pane draws or what the mod asks of Claude Code, read `CONTRIBUTING.md`: its API reference line says where Claude Code's own types live. To ship, see the README's "This fork" block.
+Before changing what the pane draws or what the mod asks of Claude Code, read the README's "Develop" section: its API reference line says where Claude Code's own types live, and its ground rules and testing notes apply. To ship, see the README's "This fork" block and `bin/ship.sh`.

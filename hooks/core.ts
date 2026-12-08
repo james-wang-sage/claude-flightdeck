@@ -44,6 +44,7 @@ export const DEFAULT_USAGE: Usage = {
   compactWindow: null,
   compactFor: 0,
   compactMisses: 0,
+  compactSeen: {},
   costUsd: null,
   limits: [],
   compactions: 0,
@@ -174,7 +175,6 @@ export type Config = {
   motion: boolean
   moments: boolean
   matchDescriptions: boolean
-  maxCards: number
   paneColumns: number
   layout: Layout
   palette: Palette
@@ -199,7 +199,6 @@ export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => {
     .map(s => s.trim())
     .filter((p): p is Panel => (PANELS as readonly string[]).includes(p))
   const layout = str('layout', 'auto')
-  const max = typeof o.maxCards === 'number' ? Math.round(o.maxCards) : 3
   const cols = typeof o.paneColumns === 'number' && Number.isFinite(o.paneColumns) ? Math.round(o.paneColumns) : 66
   return {
     architect: safeRegExp(str('architectPattern', ''), 'Advisor'),
@@ -210,7 +209,6 @@ export const parseConfig = (o: Readonly<Record<string, unknown>>): Config => {
     motion: str('motion', 'while-active') !== 'off',
     moments: bool('moments', true),
     matchDescriptions: bool('matchDescriptions', true),
-    maxCards: Math.min(6, Math.max(1, max)),
     // The body clamps its drawing at 40 columns, so a narrower dock would only clip it.
     paneColumns: Math.max(40, cols),
     layout: layout === 'compact' || layout === 'wide' || layout === 'mini' ? layout : 'auto',
@@ -369,11 +367,21 @@ export const contextFill = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow'
 }
 
 /**
- * How near the context is to compacting: `warn` from 80% of the point it compacts at (its threshold
- * when one was read, else the model's window), `alert` from 90%. 367K of a 1M window: 29% and 33%.
+ * Where the context compacts: the threshold the host reports (else the model's window), or the point an
+ * auto-compaction was seen to run at for this window when that is lower.
  */
-export const ctxLevel = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow'>): 'ok' | 'warn' | 'alert' => {
-  const at = u.compactWindow ?? u.window
+export const compactPoint = (u: Pick<Usage, 'window' | 'compactWindow' | 'compactSeen'>): number => {
+  const reported = u.compactWindow ?? u.window
+  const seen = u.compactSeen?.[String(u.window)] ?? 0
+  return seen > 0 && seen < reported ? seen : reported
+}
+
+/**
+ * How near the context is to compacting: `warn` from 80% of the point it compacts at (compactPoint),
+ * `alert` from 90%. 367K of a 1M window: 29% and 33%.
+ */
+export const ctxLevel = (u: Pick<Usage, 'tokens' | 'window' | 'compactWindow' | 'compactSeen'>): 'ok' | 'warn' | 'alert' => {
+  const at = compactPoint(u)
   if (u.tokens === null || at <= 0) return 'ok'
   const f = u.tokens / at
   return f >= 0.9 ? 'alert' : f >= 0.8 ? 'warn' : 'ok'
@@ -437,6 +445,19 @@ export const afterResponse = (u: Usage): Usage => (u.hasFill ? u : { ...u, hasFi
  */
 export const afterCompactHooked = (u: Usage): Usage =>
   u.isCompactHooked ? u : { ...u, isCompactHooked: true, ...(u.isCompactEstimate ? { compactions: 0, lastCompactAt: null, isCompactEstimate: false } : {}) }
+
+/** An auto-compaction of the main loop ran at `tokensBefore` in the current window: the point it compacts at. */
+export const afterCompactSeen = (u: Usage, tokensBefore: number | undefined): Usage =>
+  u.window > 0 && tokensBefore !== undefined && tokensBefore > 0
+    ? { ...u, compactSeen: { ...u.compactSeen, [String(u.window)]: tokensBefore } }
+    : u
+
+/** Compaction points kept in `$.store`, under what this session has seen itself; anything not a positive number is dropped. */
+export const withStoredCompactSeen = (u: Usage, stored: unknown): Usage => {
+  const kept: Record<string, number> = {}
+  if (isObject(stored)) for (const [w, n] of Object.entries(stored)) if (typeof n === 'number' && n > 0) kept[w] = n
+  return { ...u, compactSeen: { ...kept, ...u.compactSeen } }
+}
 
 /** The compaction count as the pane marks it: `⟲2`, or `⟲~2` when estimated; empty before the first. */
 export const compactMark = (u: Pick<Usage, 'compactions' | 'isCompactEstimate'>) =>
@@ -725,9 +746,6 @@ export const lanes = (cards: AgentCard[], now: number, width: number) => {
 
 // ---------------------------------------------------------------- layout
 
-/** How many agent cards sit side by side in `width` cells, 20 each and a gap between: at least one, at most `maxCards`. More agents than that draw as swimlanes. */
-export const cardsFit = (width: number, maxCards: number) => Math.max(1, Math.min(maxCards, Math.floor((width + 1) / 21)))
-
 // ---------------------------------------------------------------- prompt cache
 
 /** Miss causes the pane leaves out: a guess at the server, which the person cannot act on. */
@@ -797,15 +815,6 @@ export const marksIn = (cells: number, isTerminal: boolean) => (isTerminal ? cel
 
 /** A card's title row: the task in the agent's own words, the type only when there is none. */
 export const cardTitle = (c: AgentCard) => c.description || c.type
-
-/** A title split over two rows at a word boundary: `first` cells on row one, `rest` on row two. */
-export const titleLines = (title: string, first: number, rest: number): [string, string] => {
-  const t = title.replace(/\s+/g, ' ').trim()
-  if (t.length <= first) return [t, '']
-  const cut = t.lastIndexOf(' ', first)
-  const at = cut > 0 ? cut : first
-  return [t.slice(0, at).trim(), shorten(t.slice(at), rest)]
-}
 
 /**
  * What a turn's opening text was, for the log: the person's words, or for a turn the engine

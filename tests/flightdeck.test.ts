@@ -10,7 +10,6 @@ import {
   DEFAULT_USAGE,
   COMPACT_TRIES,
   addCard,
-  cardsFit,
   cellWidth,
   piecesThatFit,
   afterCompactRead,
@@ -38,11 +37,13 @@ import {
   normalizeCard,
   normalizeGate,
   normalizeLog,
-  titleLines,
   parseConfig,
   prettyModel,
   promptLine,
   ctxLevel,
+  afterCompactSeen,
+  compactPoint,
+  withStoredCompactSeen,
   handbackOf,
   adviceLine,
   receiptOf,
@@ -61,7 +62,7 @@ import {
   fmtMissCause,
   hitPct,
 } from '../hooks/core'
-import type { Check } from '../types'
+import type { Check, Usage } from '../types'
 
 // ---------------------------------------------------------------- pure behaviour
 
@@ -219,13 +220,13 @@ test('consults open, close by id, and draw on a shared timeline', () => {
 
 test('config is read leniently: bad values fall back to defaults', () => {
   const d = parseConfig({})
-  expect([d.maxCards, d.paneColumns, d.layout, d.motion, d.moments, d.panels.length]).toEqual([3, 66, 'auto', true, true, 8])
+  expect([d.paneColumns, d.layout, d.motion, d.moments, d.panels.length]).toEqual([66, 'auto', true, true, 8])
   expect(d.panels).not.toContain('gate') // off unless gatePanel turns it on
   expect(d.architect.test('fable-advisor:fable-advisor')).toBe(true)
   expect(d.statusLine).toBe(false) // off unless turned on
-  const c = parseConfig({ architectPattern: '([', maxCards: 99, layout: 'diagonal', panels: 'log, gate ,nope,gate', motion: 'off' })
+  const c = parseConfig({ architectPattern: '([', layout: 'diagonal', panels: 'log, gate ,nope,gate', motion: 'off' })
   expect(c.architect.test('advisor')).toBe(true) // invalid regex → default
-  expect([c.maxCards, c.layout, c.motion]).toEqual([6, 'auto', false])
+  expect([c.layout, c.motion]).toEqual(['auto', false])
   expect([46.4, 12, Number.NaN, '90'].map(n => parseConfig({ paneColumns: n }).paneColumns)).toEqual([46, 40, 66, 66])
   expect(c.panels).toEqual(['log'])
   expect(parseConfig({ panels: 'log, gate', gatePanel: true }).panels).toEqual(['log', 'gate'])
@@ -274,8 +275,6 @@ test('layout math: lanes share one axis, the log gets 4-60 rows', () => {
     text: 'task notification: Background command "Run tests" completed',
   })
   expect(receiptOf({ ...DEFAULT_TURN, costAtStart: 5 }, { durationMs: 1, agentsSince: 0, costNow: 5, reason: 'answer' }).costDelta).toBe(null)
-  expect(titleLines('Write tinyqueue test suite', 13, 16)).toEqual(['Write', 'tinyqueue test…'])
-  expect(titleLines('Short', 13, 16)).toEqual(['Short', ''])
   expect(receiptOf({ ...DEFAULT_TURN, costAtStart: 1, edits: 2 }, { durationMs: 1000, agentsSince: 3, costNow: 1.5, reason: 'answer' }).costDelta).toBe(0.5)
 })
 
@@ -391,7 +390,7 @@ test('pastel keeps the fixed dark-terminal colours', { options: { palette: 'past
   await ui.unmount()
 })
 
-test('subagents become cards, then swimlanes past the card limit; a card expands on its hotkey', async ($, on) => {
+test('subagents draw as one lane a row, however few; a lane expands on its hotkey', async ($, on) => {
   engine(on)
   let n = 0
   on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: `ag${++n}` }))
@@ -399,11 +398,11 @@ test('subagents become cards, then swimlanes past the card limit; a card expands
   await $.agent.spawn(spawn('general-purpose', 'Write the parser tests'))
   await $.agent.spawn(spawn('Explore', 'Map the call sites'))
 
-  const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await ui.find({ text: /Write the parser/ })).toBeDefined()
-  expect(await ui.find({ text: /Sonnet 5\.5/ })).toBeDefined() // differs from main: shown
+  const ui = await $.ui.mount({ ...pane(120), surface: 'terminal' })
+  expect(await ui.find({ text: /━/ })).toBeDefined() // lanes with two agents in a wide pane
   await ui.press({ key: 'card-ag1' })
   expect(await ui.find({ text: /^Write the parser tests$/ })).toBeDefined() // the expanded panel, full title
+  expect(await ui.find({ text: /Sonnet 5\.5/ })).toBeDefined() // and the agent's model
   await ui.unmount()
 
   await $.agent.spawn(spawn('general-purpose', 'Implement the parser'))
@@ -414,10 +413,6 @@ test('subagents become cards, then swimlanes past the card limit; a card expands
     expect(await lanesUi.find({ text: /━/ })).toBeDefined()
     await lanesUi.unmount()
   }
-})
-
-test('cards fit 20 columns and a gap each, between one and the limit', () => {
-  expect([cardsFit(24, 3), cardsFit(41, 3), cardsFit(62, 3), cardsFit(64, 3), cardsFit(120, 3), cardsFit(120, 6)]).toEqual([1, 2, 3, 3, 3, 5])
 })
 
 // #32: the receipt sat flush against swimlanes, or against an expanded card, with no connector between.
@@ -563,7 +558,7 @@ test('with no architect anywhere, the panel and status field stay hidden', async
   await ui.unmount()
 })
 
-test('cards that cannot fit the pane fall back to lanes', async ($, on) => {
+test('agents draw as lanes in a narrow pane and a wide one', async ($, on) => {
   engine(on)
   let n = 0
   on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: `w${++n}` }))
@@ -573,7 +568,7 @@ test('cards that cannot fit the pane fall back to lanes', async ($, on) => {
   expect(await narrow.find({ text: /━/ })).toBeDefined() // lanes
   await narrow.unmount()
   const wide = await $.ui.mount({ ...pane(70), surface: 'terminal' })
-  expect(await wide.find({ text: /━/ })).toBeUndefined() // three cards fit in 70
+  expect(await wide.find({ text: /━/ })).toBeDefined() // lanes, where three cards once fit
   expect(await wide.find({ text: /task gamma/ })).toBeDefined()
   await wide.unmount()
 })
@@ -773,10 +768,11 @@ test('a finished agent that takes another step (resumed by SendMessage) runs aga
   await step()
   expect(status[status.length - 1]).toMatch(/agents 1\/1/)
   const ui = await $.ui.mount({ ...pane(64), surface: 'terminal' })
-  expect(await ui.find({ text: /◐ running/ })).toBeDefined()
-  expect(await ui.find({ text: /✓ done/ })).toBeUndefined()
+  expect(await ui.find({ text: /^◐$/ })).toBeDefined() // the lane's glyph
+  expect(await ui.find({ text: /^✓$/ })).toBeUndefined()
   expect(await ui.find({ text: /^resumed$/ })).toBeDefined()
-  expect(await ui.find({ text: /ctx 10 · out 10 · 2 st/ })).toBeDefined()
+  await ui.press({ key: 'card-r1' })
+  expect(await ui.find({ text: /running · 2 steps · ctx 10 · out 10/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1723,9 +1719,25 @@ test('mono, the default, draws the pane and the log in grey, your lines near-whi
 })
 
 test('the context warns at 80% of the point it compacts at and alerts at 90%', () => {
-  const at = (tokens: number | null, compactWindow: number | null) => ctxLevel({ tokens, window: 1_000_000, compactWindow })
+  const at = (tokens: number | null, compactWindow: number | null) => ctxLevel({ tokens, window: 1_000_000, compactWindow, compactSeen: {} })
   expect([at(310_000, 400_000), at(320_000, 400_000), at(360_000, 400_000), at(null, 400_000)]).toEqual(['ok', 'warn', 'alert', 'ok'])
   expect([at(790_000, null), at(800_000, null), at(900_000, null)]).toEqual(['ok', 'warn', 'alert']) // no compaction window read
+})
+
+test('a compaction seen below the reported threshold is where the context warns, in this session and the next', () => {
+  // 2.1.339, opus 1M: the breakdown reported 967K while the session auto-compacted at 365,005.
+  const reported: Usage = { ...DEFAULT_USAGE, window: 1_000_000, compactWindow: 967_000, compactFor: 1_000_000, tokens: 326_000 }
+  expect(ctxLevel(reported)).toBe('ok')
+  const seen = afterCompactSeen(reported, 365_005)
+  expect(compactPoint(seen)).toBe(365_005)
+  expect([300_000, 326_000, 360_000].map(tokens => ctxLevel({ ...seen, tokens }))).toEqual(['warn', 'warn', 'alert'])
+  expect(afterCompactSeen(reported, undefined)).toBe(reported) // no tokensBefore recorded: nothing learnt
+  expect(compactPoint(afterCompactSeen({ ...reported, compactWindow: 300_000 }, 365_005))).toBe(300_000) // a lower report wins
+  expect(compactPoint({ ...seen, window: 200_000, compactWindow: null })).toBe(200_000) // kept per window
+  // The next session reads it back from $.store; junk there is dropped.
+  const next = withStoredCompactSeen({ ...DEFAULT_USAGE, window: 1_000_000, compactWindow: 967_000 }, { ...seen.compactSeen, x: 'bad', y: -1 })
+  expect(next.compactSeen).toEqual({ '1000000': 365_005 })
+  expect(ctxLevel({ ...next, tokens: 330_000 })).toBe('alert')
 })
 
 test('credentials are masked in quoted JSON keys and in quoted values with escaped quotes, advice masked whole', () => {
