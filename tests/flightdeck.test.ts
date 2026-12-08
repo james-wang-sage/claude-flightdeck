@@ -59,7 +59,6 @@ import {
   DEFAULT_CACHE,
   cacheAfterStep,
   cacheFromReading,
-  fmtMissCause,
   hitPct,
 } from '../hooks/core'
 import type { Check, Usage } from '../types'
@@ -1506,13 +1505,10 @@ test('with motion off, no connector is drawn from 2.1.299 either', { plugins: [m
 })
 
 test('the prompt cache keeps each reading as reported and sums each response into the session', () => {
-  const read = cacheFromReading(DEFAULT_CACHE, { expiresAt: 5000, ttl: '1h', lastMissCauses: ['tools_changed'], recacheTokens: 150_000 })
-  expect(read).toEqual({ ...DEFAULT_CACHE, isKnown: true, expiresAt: 5000, ttl: '1h', missCauses: ['tools_changed'], recacheTokens: 150_000 })
+  const read = cacheFromReading(DEFAULT_CACHE, { expiresAt: 5000, ttl: '1h', recacheTokens: 150_000 })
+  expect(read).toEqual({ ...DEFAULT_CACHE, isKnown: true, expiresAt: 5000, ttl: '1h', recacheTokens: 150_000 })
   expect(cacheFromReading(read, undefined)).toBe(read) // no reading: unchanged
-  expect(cacheFromReading(read, { ttl: '5m' })).toMatchObject({ expiresAt: null, missCauses: [], recacheTokens: null })
-  // A guess at the server is left out, so a miss with only that cause draws no note.
-  expect(cacheFromReading(read, { ttl: '1h', lastMissCauses: ['likely_server_side'] }).missCauses).toEqual([])
-  expect(cacheFromReading(read, { ttl: '1h', lastMissCauses: ['tools_changed', 'likely_server_side'] }).missCauses).toEqual(['tools_changed'])
+  expect(cacheFromReading(read, { ttl: '5m' })).toMatchObject({ expiresAt: null, recacheTokens: null })
   const one = cacheAfterStep(DEFAULT_CACHE, { input_tokens: 10, cache_read_input_tokens: 900, cache_creation_input_tokens: 90 })
   const two = cacheAfterStep(one, { input_tokens: 0, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0 })
   expect(two.last).toEqual({ read: 1000, write: 0, fresh: 0 })
@@ -1520,8 +1516,6 @@ test('the prompt cache keeps each reading as reported and sums each response int
   expect(hitPct(one.last!)).toBe(90)
   expect(hitPct(two.total)).toBe(95)
   expect(hitPct({ read: 0, write: 0, fresh: 0 })).toBeNull()
-  expect(fmtMissCause('tools_changed')).toBe('tools')
-  expect(fmtMissCause('ttl_expired_5m')).toBe('ttl expired 5m')
 })
 
 test('the cache panel sits above the log: warm with its countdown, cold once it lapses, why it last missed, wrapped not cut', async ($, on) => {
@@ -1550,7 +1544,7 @@ test('the cache panel sits above the log: warm with its countdown, cold once it 
     expect(await ui.find({ text: /^59:00$/ })).toBeDefined() // the countdown, even at 24 columns
     // A narrow pane wraps the line onto more rows: every figure is there at every width.
     for (const re of [/^1h$/, /^99%$/, /^ Σ99%$/, /^↻152k$/, /^r152k w1k$/, /^Σr152k w1k$/]) expect(await ui.find({ text: re })).toBeDefined()
-    expect(await ui.find({ text: /^miss: tools, ttl expired 5m$/ })).toBeDefined()
+    expect(await ui.find({ text: /^miss/ })).toBeUndefined() // miss causes are never shown
     await ui.unmount()
   }
   const spills: string[] = []

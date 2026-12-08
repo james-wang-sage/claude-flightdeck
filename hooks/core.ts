@@ -32,7 +32,6 @@ export const DEFAULT_CACHE: Cache = {
   isKnown: false,
   expiresAt: null,
   ttl: null,
-  missCauses: [],
   recacheTokens: null,
   last: null,
   total: { read: 0, write: 0, fresh: 0 },
@@ -748,13 +747,11 @@ export const lanes = (cards: AgentCard[], now: number, width: number) => {
 
 // ---------------------------------------------------------------- prompt cache
 
-/** Miss causes the pane leaves out: a guess at the server, which the person cannot act on. */
-const HIDDEN_MISS_CAUSES = new Set(['likely_server_side'])
 
-/** A `promptCache` reading kept as reported, less the hidden miss causes; none leaves the cache as it was. */
+/** A `promptCache` reading kept as reported; none leaves the cache as it was. */
 export const cacheFromReading = (
   c: Cache,
-  p: { expiresAt?: number; ttl: '5m' | '1h'; lastMissCauses?: readonly string[]; recacheTokens?: number } | undefined,
+  p: { expiresAt?: number; ttl: '5m' | '1h'; recacheTokens?: number } | undefined,
 ): Cache =>
   p
     ? {
@@ -762,7 +759,6 @@ export const cacheFromReading = (
         isKnown: true,
         expiresAt: p.expiresAt ?? null,
         ttl: p.ttl,
-        missCauses: (p.lastMissCauses ?? []).filter((m) => !HIDDEN_MISS_CAUSES.has(m)),
         recacheTokens: p.recacheTokens ?? null,
       }
     : c
@@ -782,8 +778,6 @@ export const hitPct = (x: { read: number; write: number; fresh: number }) => {
   return all > 0 ? Math.round((x.read / all) * 100) : null
 }
 
-/** A miss cause in short words: `tools_changed` → `tools`, `ttl_expired_5m` → `ttl expired 5m`. */
-export const fmtMissCause = (c: string) => c.replace(/_changed$/, '').replace(/_/g, ' ')
 
 /** How many log lines fit: what the other panels leave, never fewer than 4 nor more than the 60 kept. */
 export const logRows = (bodyRows: number, used: number) => Math.max(4, Math.min(60, bodyRows - used - 3))

@@ -62,7 +62,6 @@ import {
   normalize,
   cacheAfterStep,
   cacheFromReading,
-  fmtMissCause,
   hitPct,
   normalizeCard,
   normalizeGate,
@@ -979,7 +978,6 @@ export const register: Register = (on, options) => {
     const ca = normalize(DEFAULT_CACHE, cs)
     const cacheLeft = ca.expiresAt === null ? 0 : ca.expiresAt - now
     const isCacheWarm = cacheLeft > 0
-    const hasCacheNote = ca.isKnown && ca.missCauses.length > 0
     const bgList = normalizeBackground(bgRaw)
     const bgAll = bgList.filter(b => isBackgroundLive(b, now))
     // Like the agents: shown while one runs and for AGENTS_LINGER_MS after the last ends, its rows kept for next time.
@@ -1529,17 +1527,11 @@ export const register: Register = (on, options) => {
       ],
       W - 4,
     )
-    const cacheMiss = hasCacheNote ? `miss: ${ca.missCauses.map(fmtMissCause).join(', ')}` : ''
     // The panel spans W in both layouts; its rows feed the log's budget below.
-    const cacheHeight = 2 + cacheRows.length + (cacheMiss ? Math.ceil(cellWidth(cacheMiss) / (W - 4)) : 0)
+    const cacheHeight = 2 + cacheRows.length
     const cachePanel = (w: number) => (
       <Box flexDirection="column" borderStyle="round" borderColor={C.main} borderDimColor paddingX={1} width={w}>
         {cacheRows.map(r => line(r, w - 4))}
-        {cacheMiss ? (
-          <Text color={C.warn} wrap="wrap">
-            {cacheMiss}
-          </Text>
-        ) : null}
       </Box>
     )
 

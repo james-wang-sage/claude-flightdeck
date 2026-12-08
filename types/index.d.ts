@@ -25,8 +25,6 @@ export type Cache = {
   /** When the cache expires unless a request reads it first, ms since the epoch; null when nothing is cached. */
   expiresAt: number | null
   ttl: '5m' | '1h' | null
-  /** The likely causes of the latest miss, in the engine's words (`ttl_expired_5m`); empty before one. */
-  missCauses: string[]
   /** The tokens the next request writes again if the cache is cold; null when unknown. */
   recacheTokens: number | null
   /** The last main-loop response's input: read from the cache, written to it, sent uncached. */
