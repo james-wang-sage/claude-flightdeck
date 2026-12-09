@@ -6,6 +6,7 @@ import {
   DEFAULT_ARCHITECT,
   addCard,
   resumeCard,
+  restoredCards,
   DEFAULT_GATE,
   DEFAULT_MAIN,
   DEFAULT_ROSTER,
@@ -163,13 +164,18 @@ async function getRoster($: EngineInterface): Promise<Roster> {
   return { architectTypes: listOf(r.architectTypes) }
 }
 
+// The log, agent cards, permission checks, the architect and the receipt are kept with the conversation: a resume
+// or a fork brings them back. The last write of a turn decides, so every write to them passes
+// `{ lasts: 'transcript' }` (a literal at the call, as the state scan reads it); resetAll alone writes without it,
+// so /clear and a reset start empty.
+
 /** A stored shape older than this build's: drop what cannot be read, keep the rest. */
 async function migrate($: EngineInterface) {
   const m = await read($, meta)
   if ((m?.schemaVersion ?? 0) >= SCHEMA_VERSION) return
-  await update($, log, list => normalizeLog(list))
-  await update($, agents, list => listOf<unknown>(list).map(normalizeCard))
-  await update($, gate, g => normalizeGate(g))
+  await update($, log, list => normalizeLog(list), { lasts: 'transcript' })
+  await update($, agents, list => listOf<unknown>(list).map(normalizeCard), { lasts: 'transcript' })
+  await update($, gate, g => normalizeGate(g), { lasts: 'transcript' })
   await update($, meta, () => ({ schemaVersion: SCHEMA_VERSION }))
 }
 
@@ -195,7 +201,7 @@ async function say($: EngineInterface, who: string, text: string, kind: LogLine[
     isMerged = last?.kind === 'tool' && last.who === who && last.agentId === agentId
     const tally = tallyTools(isMerged && last ? last.text : '', text)
     return isMerged ? [...all.slice(0, -1), { ...line, text: tally }] : [...all, { ...line, text: tally }].slice(-LOG_KEEP)
-  })
+  }, { lasts: 'transcript' })
   if (logBack > 0 && !isMerged) logBack = Math.min(LOG_KEEP - 1, logBack + 1) // a new line leaves the scrolled view where it was
 }
 
@@ -226,7 +232,7 @@ async function consultStarted($: EngineInterface, cfg: Config, id: string, via: 
   const t = await getTurn($)
   const moment = momentOf(t)
   const at = await $.clock.now()
-  await update($, architect, a => startConsult(normalize(DEFAULT_ARCHITECT, a), { id, at, moment, via }))
+  await update($, architect, a => startConsult(normalize(DEFAULT_ARCHITECT, a), { id, at, moment, via }), { lasts: 'transcript' })
   if (moment === 'before done') await update($, turn, x => ({ ...normalize(DEFAULT_TURN, x), isReviewing: true }))
   await say($, cfg.architectLabel.toLowerCase(), cfg.moments ? `${moment} · ${via}` : `consulted · ${via}`, 'consult')
   await refreshStatus($, cfg)
@@ -236,14 +242,14 @@ async function consultEnded($: EngineInterface, cfg: Config, advice: string | nu
   const at = await $.clock.now()
   const first = advice ? (redact(advice).split('\n').find(l => l.trim()) ?? null) : null
   const text = first ? shorten(first.replace(/^[#>*\s-]+/, ''), 160) : null
-  await update($, architect, a => endConsult(normalize(DEFAULT_ARCHITECT, a), at, text, id))
+  await update($, architect, a => endConsult(normalize(DEFAULT_ARCHITECT, a), at, text, id), { lasts: 'transcript' })
   await update($, turn, t => ({ ...normalize(DEFAULT_TURN, t), isReviewing: false }))
   await say($, cfg.architectLabel.toLowerCase(), text ? `advice: ${shorten(text, 60)}` : 'advice returned', 'consult')
   await refreshStatus($, cfg)
 }
 
 async function noteAdvice($: EngineInterface, cfg: Config, advice: string) {
-  await update($, architect, x => ({ ...normalize(DEFAULT_ARCHITECT, x), lastAdvice: advice }))
+  await update($, architect, x => ({ ...normalize(DEFAULT_ARCHITECT, x), lastAdvice: advice }), { lasts: 'transcript' })
   await say($, cfg.architectLabel.toLowerCase(), `advice: ${shorten(advice, 60)}`, 'consult')
 }
 
@@ -469,6 +475,12 @@ export const register: Register = (on, options) => {
     return done
   })
 
+  // The cards a resume or a fork brings back (keep): the engine raises that write. Flightdeck's own value, so
+  // rewriting it here acts on nothing of the session's; a card still running then ends `interrupted`.
+  on('state.set', { plugin: 'flightdeck', key: 'agents' }, (_, e, next) =>
+    next.origin.plugin === 'engine' ? next({ ...e, value: restoredCards(e.value) }) : next(e),
+  )
+
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear') {
       await resetAll($)
@@ -623,8 +635,7 @@ export const register: Register = (on, options) => {
             if (c.id !== id || c.status === 'running') return c
             isResumed = true
             return resumeCard(c)
-          }),
-      )
+          }), { lasts: 'transcript' })
       if (isResumed) {
         await say($, await whoIs($, id), 'resumed', 'info', id)
         await refreshStatus($, cfg)
@@ -633,8 +644,8 @@ export const register: Register = (on, options) => {
     const result = yield* next(e)
     const [cards, a] = await Promise.all([getCards($), getArchitect($)])
     if (cards.some(c => c.id === id)) {
-      const step = { model: e.model, usage: result.usage, stopReason: result.stopReason }
-      await update($, agents, list => listOf<unknown>(list).map(normalizeCard).map(c => (c.id === id ? applyStep(c, step) : c)))
+      const step = { model: e.model, usage: result.usage, stopReason: result.stopReason, at: await $.clock.now() }
+      await update($, agents, list => listOf<unknown>(list).map(normalizeCard).map(c => (c.id === id ? applyStep(c, step) : c)), { lasts: 'transcript' })
       if (result.stopReason === 'max_tokens') await say($, await whoIs($, id), 'hit max_tokens', 'error', id)
     } else if (!a.ids.includes(id)) {
       const now = await $.clock.now()
@@ -704,7 +715,7 @@ export const register: Register = (on, options) => {
         detail: shorten(describeInput(e.tool, e.input), 90),
         at: await $.clock.now(),
       }
-      await update($, gate, g => recordCheck(normalizeGate(g), check))
+      await update($, gate, g => recordCheck(normalizeGate(g), check), { lasts: 'transcript' })
       // The status line updates when the call settles; only a refusal ends here.
       if (verdict.decision === 'deny') {
         await say($, 'gate', `✗ denied by rule · ${check.detail}`)
@@ -722,7 +733,7 @@ export const register: Register = (on, options) => {
     // Settle this call's pending ask, if it had one; skip the write (and the redraw) otherwise.
     const g0 = await getGate($)
     const isSettled = settleCheck(g0, e.tool_use_id, didRun) !== g0
-    if (isSettled) await update($, gate, g => settleCheck(normalizeGate(g), e.tool_use_id, didRun))
+    if (isSettled) await update($, gate, g => settleCheck(normalizeGate(g), e.tool_use_id, didRun), { lasts: 'transcript' })
     // A background agent hands its report back through this tool; an architect's report is its advice.
     if (String(e.tool) === 'SubagentHandback') {
       const message = (e as unknown as { message?: unknown }).message
@@ -749,8 +760,7 @@ export const register: Register = (on, options) => {
       await update($, agents, list =>
         listOf<unknown>(list)
           .map(normalizeCard)
-          .map(c => (c.id === id ? noteTool(c, { tool: e.tool, text, isError: hasFailed || ran.deny !== undefined }) : c)),
-      )
+          .map(c => (c.id === id ? noteTool(c, { tool: e.tool, text, isError: hasFailed || ran.deny !== undefined }) : c)), { lasts: 'transcript' })
     }
     // Every call is logged: refusals and errors in the warning colour, edits plain, the rest dim and folded
     // into one counted line per run of them, so they never push the prompts out.
@@ -787,7 +797,7 @@ export const register: Register = (on, options) => {
           await update($, architect, x => {
             const y = normalize(DEFAULT_ARCHITECT, x)
             return { ...y, seen: [...listOf<string>(y.seen), id].slice(-60) }
-          })
+          }, { lasts: 'transcript' })
           opened.add(id)
           await consultStarted($, cfg, id, `${block.name} tool`)
         } else if (block.type.endsWith('_tool_result') && block.tool_use_id) {
@@ -809,7 +819,7 @@ export const register: Register = (on, options) => {
       await update($, architect, a => {
         const x = normalize(DEFAULT_ARCHITECT, a)
         return { ...x, ids: [...listOf<string>(x.ids), id].slice(-40) }
-      })
+      }, { lasts: 'transcript' })
       await update($, loops, l => listOf<Loop>(l).filter(x => x.id !== id))
       await consultStarted($, cfg, id, e.subagentType.split(':').pop() ?? 'agent')
       return started
@@ -832,7 +842,7 @@ export const register: Register = (on, options) => {
       isNew = known === undefined
       isResumed = known !== undefined && known.status !== 'running'
       return addCard(cards, card)
-    })
+    }, { lasts: 'transcript' })
     await update($, loops, l => listOf<Loop>(l).filter(x => x.id !== id))
     if (isNew || isResumed) await say($, shorten(cardTitle(card), 12), isNew ? `spawned · ${card.type}` : 'resumed', 'info', id)
     await refreshStatus($, cfg)
@@ -852,7 +862,7 @@ export const register: Register = (on, options) => {
         costNow: cost,
         reason: e.reason,
       })
-      await update($, receipt, () => r)
+      await update($, receipt, () => r, { lasts: 'transcript' })
       await update($, main, m => ({ ...normalize(DEFAULT_MAIN, m), isRunning: false }))
       await refreshStatus($, cfg)
       return done
@@ -867,8 +877,7 @@ export const register: Register = (on, options) => {
       await update($, agents, list =>
         listOf<unknown>(list)
           .map(normalizeCard)
-          .map(c => (c.id === id ? { ...c, status, endedAt: now, answer: shorten(redact(e.answer), 400) } : c)),
-      )
+          .map(c => (c.id === id ? { ...c, status, endedAt: now, answer: shorten(redact(e.answer), 400) } : c)), { lasts: 'transcript' })
       // This run's own length: a resumed agent's card clock also spans the idle time between runs.
       const took = fmtDuration(e.durationMs)
       await say($, await whoIs($, id), status === 'done' ? `done · ${took}` : status, status === 'done' ? 'done' : 'error', id)

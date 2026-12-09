@@ -96,6 +96,8 @@ export type AgentCard = {
   /** Output tokens summed over its steps. */
   out: number
   steps: number
+  /** When its latest step ended, ms since the epoch; 0 before its first (and in state older than 0.6.2-jw.51). */
+  lastAt: number
   lastStop: string | null
   tools: ToolNote[]
   answer: string

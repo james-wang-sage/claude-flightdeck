@@ -90,6 +90,7 @@ export const normalizeCard = (stored: unknown): AgentCard =>
       ctx: 0,
       out: 0,
       steps: 0,
+      lastAt: 0,
       lastStop: null,
       tools: [],
       answer: '',
@@ -673,7 +674,7 @@ export const receiptOf = (t: Turn, o: { durationMs: number; agentsSince: number;
 type StepUsage = { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; output_tokens?: number } | null
 
 /** A card after one of its model requests: its context is the latest step's whole input; output adds up. */
-export const applyStep = (c: AgentCard, s: { model: string; usage: StepUsage; stopReason: string | null }): AgentCard => {
+export const applyStep = (c: AgentCard, s: { model: string; usage: StepUsage; stopReason: string | null; at?: number }): AgentCard => {
   const u = s.usage ?? {}
   const ctx = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
   return {
@@ -682,6 +683,7 @@ export const applyStep = (c: AgentCard, s: { model: string; usage: StepUsage; st
     steps: c.steps + 1,
     ctx: ctx > 0 ? ctx : c.ctx,
     out: c.out + (u.output_tokens ?? 0),
+    lastAt: s.at ?? c.lastAt,
     lastStop: s.stopReason,
   }
 }
@@ -711,6 +713,17 @@ export const knowsMono = (v: { version?: string; base?: string } | null | undefi
 
 /** A card whose agent was resumed after it finished (SendMessage): running again, its clock from its first spawn. */
 export const resumeCard = (c: AgentCard): AgentCard => ({ ...c, status: 'running', endedAt: null })
+
+/**
+ * Cards brought back with the conversation (a resume, a fork): an agent still running when the old process ended
+ * did not outlive it, so its card ends `interrupted` at its last step (its spawn when it took none).
+ */
+export const endInterrupted = (cards: AgentCard[]): AgentCard[] =>
+  cards.map(c => (c.status === 'running' ? { ...c, status: 'interrupted', endedAt: c.lastAt || c.spawnedAt } : c))
+
+/** The agent cards as the engine brings them back from the transcript, which anyone can edit: read, then ended. */
+export const restoredCards = (stored: unknown): AgentCard[] =>
+  endInterrupted(listOf<unknown>(stored).map(normalizeCard).filter(c => c.id !== ''))
 
 /**
  * A spawned card joins the list. An id already there is that agent resumed: its card runs again

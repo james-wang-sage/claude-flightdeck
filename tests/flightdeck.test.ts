@@ -18,6 +18,8 @@ import {
   forgetCompactRead,
   knowsMono,
   resumeCard,
+  endInterrupted,
+  restoredCards,
   afterCall,
   applyStep,
   compactWindowOf,
@@ -1877,3 +1879,43 @@ test('a weekly window is red past its budget so far, 1/7 a day counted to the en
   expect(limitLevel({ kind: 'seven_day', pct: 85, resetsAt: null }, now)).toBe('warn') // no reset: 80% / 90%
 })
 
+
+// ---------------------------------------------------------------- kept with the conversation
+
+test('a card running when the conversation comes back ends interrupted at its last step, or at its spawn', () => {
+  const cards = [
+    { ...normalizeCard({ id: 'a', spawnedAt: 10 }), lastAt: 50 },
+    normalizeCard({ id: 'b', spawnedAt: 20 }),
+    { ...normalizeCard({ id: 'c', spawnedAt: 30 }), status: 'done', endedAt: 99 },
+  ]
+  expect(endInterrupted(cards).map(c => [c.id, c.status, c.endedAt])).toEqual([
+    ['a', 'interrupted', 50],
+    ['b', 'interrupted', 20],
+    ['c', 'done', 99],
+  ])
+  expect(applyStep(normalizeCard({ id: 'd' }), { model: 'm', usage: {}, stopReason: null, at: 70 }).lastAt).toBe(70)
+})
+
+test('the log, agent cards and permission checks are written to come back with the conversation', async ($, on) => {
+  engine(on)
+  const kept = new Set<string>()
+  on('state.set', (_$, e, next) => {
+    if (e.plugin === 'flightdeck' && e.lasts === 'transcript') kept.add(e.key)
+    return next(e)
+  })
+  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'k1' }))
+  on('tool.check', () => ({ decision: 'allow' }))
+  await $.turn.start({ text: 'go', turnId: 'K1' })
+  await $.agent.spawn(spawn('general-purpose', 'task'))
+  await $.tool.check({ tool: 'Read', input: { file_path: '/a' }, tool_use_id: 'k-c1' })
+  expect(['agents', 'gate', 'log'].filter(k => !kept.has(k))).toEqual([])
+})
+
+test('cards brought back from the transcript keep only cards with an id, and a running one ends interrupted', () => {
+  const stored: unknown = [{ id: 'old', spawnedAt: 10, status: 'running' }, { id: 'new', spawnedAt: 20, status: 'running', lastAt: 60 }, 'junk']
+  expect(restoredCards(stored).map(c => [c.id, c.status, c.endedAt])).toEqual([
+    ['old', 'interrupted', 10],
+    ['new', 'interrupted', 60],
+  ])
+  expect(restoredCards({ not: 'a list' })).toEqual([])
+})
