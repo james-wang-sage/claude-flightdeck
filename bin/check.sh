@@ -39,6 +39,9 @@ engine() { # the claude binary of one version, installed on first use
   echo "$dir/node_modules/.bin/claude"
 }
 
+echo "== kept writes"
+python3 -I bin/kept-writes.py
+
 for v in $versions; do
   claude=$(engine "$v")
   echo "== Claude Code $v: validate, test"
