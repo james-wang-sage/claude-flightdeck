@@ -114,6 +114,7 @@ export const normalizeBackground = (stored: unknown): Background[] =>
       id: String(b.id),
       kind: b.kind === 'monitor' ? ('monitor' as const) : ('shell' as const),
       label: String(b.label ?? ''),
+      owner: typeof b.owner === 'string' ? b.owner : null,
       startAt: typeof b.startAt === 'number' ? b.startAt : 0,
       deadline: typeof b.deadline === 'number' ? b.deadline : null,
       events: typeof b.events === 'number' ? b.events : 0,

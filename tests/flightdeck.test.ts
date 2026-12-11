@@ -1777,6 +1777,29 @@ test('a background task logs its end once when TaskStop and its notice both arri
   await ui.unmount()
 })
 
+test("stopping an agent ends the background tasks it started, and leaves the main loop's running", async ($, on) => {
+  engine(on)
+  on('tool.call', (_$, e) => {
+    const tool = String((e as { tool?: unknown }).tool)
+    const cmd = String((e as { command?: unknown }).command)
+    if (tool === 'Bash') return { result: { backgroundTaskId: cmd }, text: 'started' }
+    if (tool === 'Monitor') return { result: { taskId: cmd }, text: 'armed' }
+    if (tool === 'TaskStop') return { result: { task_id: 'ag1', task_type: 'local_agent' }, text: 'stopped' }
+    return { result: {}, text: 'ok' }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'own', description: 'Mine', run_in_background: true } as never)
+  await $.tool.call({ tool: 'Bash', command: 's1', description: 'Its shell', run_in_background: true, agentId: 'ag1' } as never)
+  await $.tool.call({ tool: 'Monitor', command: 'm1', description: 'Its wait', agentId: 'ag1' } as never)
+  const during = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await during.find({ type: 'Text', text: /^background · 3 running$/ })).toBeDefined()
+  await during.unmount()
+  await $.tool.call({ tool: 'TaskStop', task_id: 'ag1' } as never)
+  const after = await $.ui.mount({ ...pane(64), surface: 'terminal' })
+  expect(await after.find({ type: 'Text', text: /^background · 1 running$/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /2 background tasks · stopped with it$/ })).toBeDefined()
+  await after.unmount()
+})
+
 test('under mono a log line is one grey but yours; a refusal is marked ✗ in it', async ($, on) => {
   engine(on)
   on('tool.call', () => ({ deny: 'no' }))

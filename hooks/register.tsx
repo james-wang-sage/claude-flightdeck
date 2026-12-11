@@ -266,10 +266,13 @@ async function openPane($: EngineInterface, cfg: Config) {
 // ---------------------------------------------------------------- background shells and monitors
 
 /** A Bash call that went to the background, or a Monitor, starts a task; TaskStop ends one. */
-async function noteBackgroundStart($: EngineInterface, e: { tool: string }, result: unknown) {
+async function noteBackgroundStart($: EngineInterface, e: { tool: string; agentId?: string }, result: unknown) {
   const r = (result ?? {}) as Record<string, unknown>
   if (e.tool === 'TaskStop') {
-    if (typeof r.task_id === 'string') await endBackground($, r.task_id, 'stopped')
+    if (typeof r.task_id === 'string') {
+      await endBackground($, r.task_id, 'stopped')
+      await endOwned($, r.task_id)
+    }
     return
   }
   const id = e.tool === 'Bash' ? r.backgroundTaskId : e.tool === 'Monitor' ? r.taskId : undefined
@@ -282,6 +285,7 @@ async function noteBackgroundStart($: EngineInterface, e: { tool: string }, resu
     id,
     kind: isMonitor ? 'monitor' : 'shell',
     label: shorten(redact(String(input.description ?? input.command ?? '')), 60),
+    owner: e.agentId ?? null,
     startAt: now,
     deadline: isMonitor && timeout !== null ? now + timeout : null,
     events: 0,
@@ -315,6 +319,17 @@ async function endBackground($: EngineInterface, id: string, status: string) {
   return true
 }
 
+/** A stopped agent takes the shells and monitors it started with it, and no notice comes for them. */
+async function endOwned($: EngineInterface, owner: string) {
+  const now = await $.clock.now()
+  let n = 0
+  await update($, background, l => {
+    const all = normalizeBackground(l)
+    n = all.filter(b => b.owner === owner && b.endAt === null).length
+    return all.map(b => (b.owner === owner && b.endAt === null ? { ...b, endAt: now, end: 'stopped' } : b))
+  })
+  if (n > 0) await say($, await whoIs($, owner), `${n} background ${n === 1 ? 'task' : 'tasks'} · stopped with it`, 'info', owner)
+}
 const endedEarly = new Set<string>()
 
 // A notification can reach us twice (as a turn's opening text and as the row it is stored in): once each.

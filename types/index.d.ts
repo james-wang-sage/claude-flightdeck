@@ -120,6 +120,8 @@ export type Background = {
   id: string
   kind: 'shell' | 'monitor'
   label: string
+  /** The agent that started it; null for the main loop. Stopping that agent ends it. */
+  owner: string | null
   startAt: number
   /** A monitor's deadline; null for a shell or a persistent monitor. */
   deadline: number | null
